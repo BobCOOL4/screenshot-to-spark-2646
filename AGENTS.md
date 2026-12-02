@@ -28,3 +28,10 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- All demo data comes from one seeded store (src/lib/mock/seed.ts + src/lib/store.tsx, persisted to localStorage); pages derive metrics via computeMetrics, never their own mock data — keeps every page consistent.
+- Seed uses a deterministic PRNG, never Math.random — SSR and client must render the same data.
+- Performance fees are computed only from experiment-attributed incremental conversions (src/lib/billing.ts) — product requirement.
+- UI strings live in src/lib/i18n-dict.ts (zh default, en); use t(key), no hard-coded copy.
+- Navigation and module phases (P0/P1/P2) are defined once in src/lib/nav.ts.

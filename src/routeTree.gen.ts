@@ -10,33 +10,180 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as BillingRouteImport } from './routes/billing'
+import { Route as ChannelsRouteImport } from './routes/channels'
+import { Route as ComplianceRouteImport } from './routes/compliance'
+import { Route as CustomersRouteImport } from './routes/customers'
+import { Route as DecisionsRouteImport } from './routes/decisions'
+import { Route as DepositAgentRouteImport } from './routes/deposit-agent'
+import { Route as ExperimentsRouteImport } from './routes/experiments'
+import { Route as IntegrationsRouteImport } from './routes/integrations'
+import { Route as KycAgentRouteImport } from './routes/kyc-agent'
+import { Route as ReactivationAgentRouteImport } from './routes/reactivation-agent'
+import { Route as SettingsRouteImport } from './routes/settings'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const BillingRoute = BillingRouteImport.update({
+  id: '/billing',
+  path: '/billing',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChannelsRoute = ChannelsRouteImport.update({
+  id: '/channels',
+  path: '/channels',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ComplianceRoute = ComplianceRouteImport.update({
+  id: '/compliance',
+  path: '/compliance',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CustomersRoute = CustomersRouteImport.update({
+  id: '/customers',
+  path: '/customers',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DecisionsRoute = DecisionsRouteImport.update({
+  id: '/decisions',
+  path: '/decisions',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DepositAgentRoute = DepositAgentRouteImport.update({
+  id: '/deposit-agent',
+  path: '/deposit-agent',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExperimentsRoute = ExperimentsRouteImport.update({
+  id: '/experiments',
+  path: '/experiments',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IntegrationsRoute = IntegrationsRouteImport.update({
+  id: '/integrations',
+  path: '/integrations',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const KycAgentRoute = KycAgentRouteImport.update({
+  id: '/kyc-agent',
+  path: '/kyc-agent',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReactivationAgentRoute = ReactivationAgentRouteImport.update({
+  id: '/reactivation-agent',
+  path: '/reactivation-agent',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/billing': typeof BillingRoute
+  '/channels': typeof ChannelsRoute
+  '/compliance': typeof ComplianceRoute
+  '/customers': typeof CustomersRoute
+  '/decisions': typeof DecisionsRoute
+  '/deposit-agent': typeof DepositAgentRoute
+  '/experiments': typeof ExperimentsRoute
+  '/integrations': typeof IntegrationsRoute
+  '/kyc-agent': typeof KycAgentRoute
+  '/reactivation-agent': typeof ReactivationAgentRoute
+  '/settings': typeof SettingsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/billing': typeof BillingRoute
+  '/channels': typeof ChannelsRoute
+  '/compliance': typeof ComplianceRoute
+  '/customers': typeof CustomersRoute
+  '/decisions': typeof DecisionsRoute
+  '/deposit-agent': typeof DepositAgentRoute
+  '/experiments': typeof ExperimentsRoute
+  '/integrations': typeof IntegrationsRoute
+  '/kyc-agent': typeof KycAgentRoute
+  '/reactivation-agent': typeof ReactivationAgentRoute
+  '/settings': typeof SettingsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/billing': typeof BillingRoute
+  '/channels': typeof ChannelsRoute
+  '/compliance': typeof ComplianceRoute
+  '/customers': typeof CustomersRoute
+  '/decisions': typeof DecisionsRoute
+  '/deposit-agent': typeof DepositAgentRoute
+  '/experiments': typeof ExperimentsRoute
+  '/integrations': typeof IntegrationsRoute
+  '/kyc-agent': typeof KycAgentRoute
+  '/reactivation-agent': typeof ReactivationAgentRoute
+  '/settings': typeof SettingsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/billing'
+    | '/channels'
+    | '/compliance'
+    | '/customers'
+    | '/decisions'
+    | '/deposit-agent'
+    | '/experiments'
+    | '/integrations'
+    | '/kyc-agent'
+    | '/reactivation-agent'
+    | '/settings'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/billing'
+    | '/channels'
+    | '/compliance'
+    | '/customers'
+    | '/decisions'
+    | '/deposit-agent'
+    | '/experiments'
+    | '/integrations'
+    | '/kyc-agent'
+    | '/reactivation-agent'
+    | '/settings'
+  id:
+    | '__root__'
+    | '/'
+    | '/billing'
+    | '/channels'
+    | '/compliance'
+    | '/customers'
+    | '/decisions'
+    | '/deposit-agent'
+    | '/experiments'
+    | '/integrations'
+    | '/kyc-agent'
+    | '/reactivation-agent'
+    | '/settings'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  BillingRoute: typeof BillingRoute
+  ChannelsRoute: typeof ChannelsRoute
+  ComplianceRoute: typeof ComplianceRoute
+  CustomersRoute: typeof CustomersRoute
+  DecisionsRoute: typeof DecisionsRoute
+  DepositAgentRoute: typeof DepositAgentRoute
+  ExperimentsRoute: typeof ExperimentsRoute
+  IntegrationsRoute: typeof IntegrationsRoute
+  KycAgentRoute: typeof KycAgentRoute
+  ReactivationAgentRoute: typeof ReactivationAgentRoute
+  SettingsRoute: typeof SettingsRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +195,99 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/billing': {
+      id: '/billing'
+      path: '/billing'
+      fullPath: '/billing'
+      preLoaderRoute: typeof BillingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/channels': {
+      id: '/channels'
+      path: '/channels'
+      fullPath: '/channels'
+      preLoaderRoute: typeof ChannelsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compliance': {
+      id: '/compliance'
+      path: '/compliance'
+      fullPath: '/compliance'
+      preLoaderRoute: typeof ComplianceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/customers': {
+      id: '/customers'
+      path: '/customers'
+      fullPath: '/customers'
+      preLoaderRoute: typeof CustomersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/decisions': {
+      id: '/decisions'
+      path: '/decisions'
+      fullPath: '/decisions'
+      preLoaderRoute: typeof DecisionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/deposit-agent': {
+      id: '/deposit-agent'
+      path: '/deposit-agent'
+      fullPath: '/deposit-agent'
+      preLoaderRoute: typeof DepositAgentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/experiments': {
+      id: '/experiments'
+      path: '/experiments'
+      fullPath: '/experiments'
+      preLoaderRoute: typeof ExperimentsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/integrations': {
+      id: '/integrations'
+      path: '/integrations'
+      fullPath: '/integrations'
+      preLoaderRoute: typeof IntegrationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/kyc-agent': {
+      id: '/kyc-agent'
+      path: '/kyc-agent'
+      fullPath: '/kyc-agent'
+      preLoaderRoute: typeof KycAgentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reactivation-agent': {
+      id: '/reactivation-agent'
+      path: '/reactivation-agent'
+      fullPath: '/reactivation-agent'
+      preLoaderRoute: typeof ReactivationAgentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  BillingRoute: BillingRoute,
+  ChannelsRoute: ChannelsRoute,
+  ComplianceRoute: ComplianceRoute,
+  CustomersRoute: CustomersRoute,
+  DecisionsRoute: DecisionsRoute,
+  DepositAgentRoute: DepositAgentRoute,
+  ExperimentsRoute: ExperimentsRoute,
+  IntegrationsRoute: IntegrationsRoute,
+  KycAgentRoute: KycAgentRoute,
+  ReactivationAgentRoute: ReactivationAgentRoute,
+  SettingsRoute: SettingsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
