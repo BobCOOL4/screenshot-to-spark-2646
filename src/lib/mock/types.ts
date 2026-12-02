@@ -1,4 +1,5 @@
 // Unified Demo data model. Every page reads from the same store (src/lib/store.tsx).
+// All people, exchanges, prices and results here are fictitious Demo data.
 export type LifecycleStage =
   | "registered_no_kyc"
   | "kyc_rejected"
@@ -7,26 +8,47 @@ export type LifecycleStage =
   | "active"
   | "dormant";
 
-export type Channel = "in_app" | "email" | "im";
+export type Channel = "in_app" | "email" | "im" | "sms";
 export type GroupKind = "treatment" | "control";
+export type AgentKind = "kyc" | "deposit" | "reactivation";
+export type KycStatus = "not_submitted" | "pending_review" | "rejected" | "passed";
+export type Blocker = "documents" | "operation" | "channel" | "trust" | "complex";
 
 export interface LifecycleEvent {
   id: string;
   at: string; // ISO date
-  type: "register" | "kyc_submit" | "kyc_reject" | "kyc_pass" | "deposit" | "trade" | "agent_touch" | "reply";
+  type:
+    | "register" | "kyc_submit" | "kyc_reject" | "kyc_pass" | "kyc_resubmit" | "deposit" | "trade"
+    | "agent_touch" | "reply" | "dormant" | "reactivate" | "handoff" | "profile_edit";
   note: string;
 }
 
 export interface Customer {
   id: string;
+  /** Simulated nickname; never a real identity. */
   maskedName: string;
   maskedEmail: string;
   region: string;
   registeredAt: string;
+  level: "VIP0" | "VIP1" | "VIP2" | "VIP3";
   stage: LifecycleStage;
-  blocker?: "documents" | "operation" | "channel" | "trust" | "complex";
+  kycStatus: KycStatus;
+  kycRejectReason?: "blurry_document" | "name_mismatch" | "expired_document" | "selfie_failed";
+  depositStatus: "none" | "pending" | "deposited";
+  firstDepositDone: boolean;
+  firstTradeDone: boolean;
+  lastLoginAt: string;
+  lastTradeAt?: string;
+  tradeCount: number;
+  tradeSymbols: string[]; // aggregated
+  holdings: { asset: string; pct: number }[]; // aggregated structure, no balances
+  blocker?: Blocker;
   experimentGroup: GroupKind;
   imAuthorized: boolean;
+  consent: { in_app: boolean; email: boolean; im: boolean };
+  tags: string[];
+  agentFollowUp: "none" | "following" | "handoff" | "done";
+  owner: string; // human operator
   /** Member of the KYC conversion experiment population (EXP-001). */
   kycCohort: boolean;
   timeline: LifecycleEvent[];
@@ -34,13 +56,41 @@ export interface Customer {
 
 export type LifecycleState = { stage: LifecycleStage; count: number };
 
+export interface Agent {
+  id: string;
+  name: string;
+  kind: AgentKind;
+  module: "/kyc-agent" | "/deposit-agent" | "/reactivation-agent";
+  status: "running" | "paused";
+  version: string;
+  config: { maxTouchesPer72h: number; autoHandoffOnComplex: boolean; preferredChannel: Channel; tone: "formal" | "friendly" };
+  runs: number;
+  successes: number;
+  failures: number;
+  handoffs: number;
+  lastRunAt: string;
+  createdAt: string;
+}
+
+export type TaskStatus = "queued" | "running" | "completed" | "failed" | "blocked" | "handoff" | "cancelled";
+
 export interface AgentTask {
   id: string;
   customerId: string;
-  agent: "kyc" | "deposit" | "reactivation";
+  agentId: string;
+  agent: AgentKind;
+  type: "kyc_guide" | "kyc_resubmit" | "deposit_guide" | "trade_education" | "reactivation";
+  triggerReason: string;
+  userStage: LifecycleStage;
+  strategyId: string;
   channel: Channel;
-  status: "queued" | "running" | "succeeded" | "failed" | "handoff" | "completed";
+  content: string;
+  status: TaskStatus;
   createdAt: string;
+  executedAt?: string;
+  result?: "converted" | "delivered" | "no_response" | "blocked";
+  handoff: boolean;
+  failReason?: "channel_error" | "consent_revoked" | "rate_limited" | "compliance_block";
   title: string;
 }
 
@@ -54,6 +104,57 @@ export interface AgentDecision {
   approved: boolean;
 }
 
+export interface ConversationMessage {
+  id: string;
+  from: "agent" | "user" | "human";
+  text: string;
+  at: string;
+}
+
+export interface Conversation {
+  id: string;
+  customerId: string;
+  agentId: string;
+  taskId?: string;
+  channel: Channel;
+  messages: ConversationMessage[];
+  intent?: "ask_documents" | "ask_fees" | "ask_safety" | "want_deposit" | "not_interested";
+  intentLevel: "high" | "medium" | "low" | "unknown";
+  detectedBlocker?: Blocker;
+  status: "open" | "waiting_user" | "handoff" | "closed";
+  needsHandoff: boolean;
+  startedAt: string;
+  updatedAt: string;
+}
+
+export interface Strategy {
+  id: string;
+  name: string;
+  agentId: string;
+  audience: string;
+  trigger: string;
+  rationale: string;
+  action: string;
+  priority: number;
+  channels: Channel[];
+  frequencyLimit: string;
+  enabled: boolean;
+  goal: string;
+}
+
+export interface ChannelConfig {
+  id: Channel;
+  connection: "connected" | "disconnected" | "error" | "reserved";
+  authorization: "valid" | "expired" | "not_required";
+  sent: number;
+  succeeded: number;
+  failed: number;
+  rateLimitPerDay: number;
+  sentToday: number;
+  lastRunAt?: string;
+}
+
+/** Backwards-compatible alias for the older message type. */
 export interface ChannelMessage {
   id: string;
   taskId: string;
@@ -66,6 +167,7 @@ export interface ExperimentGroup {
   kind: GroupKind;
   ratio: number;
   users: number;
+  exposed: number;
   conversions: number;
 }
 
@@ -73,30 +175,94 @@ export interface Experiment {
   id: string;
   name: string;
   goal: "kyc_pass" | "first_deposit" | "reactivation";
-  status: "running" | "completed" | "draft";
+  type: "ab" | "holdout";
+  status: "running" | "paused" | "completed" | "draft";
+  holdoutPct: number;
+  /** EXP-001 derives its numbers from customers; others keep simulated counts. */
+  derived: boolean;
   groups: [ExperimentGroup, ExperimentGroup];
+  startAt: string;
+  endAt?: string;
+  reportAt?: string;
 }
+
+export type RuleKind =
+  | "consent" | "frequency" | "quiet_period" | "content" | "investment_advice" | "return_promise" | "manual_review" | "masking";
 
 export interface ComplianceRule {
   id: string;
   name: string;
-  kind: "consent" | "frequency" | "quiet_period" | "content";
+  kind: RuleKind;
   enabled: boolean;
   hits: number;
+  /** Keywords for content rules; limits for frequency. Simulated. */
+  pattern?: string;
+}
+
+export interface BlockRecord {
+  id: string;
+  ruleId: string;
+  taskId?: string;
+  customerId?: string;
+  excerpt: string;
+  at: string;
+  review: "pending" | "approved" | "rejected" | "none";
+}
+
+export interface BillingParams {
+  baseFee: number;
+  kycFeePerIncremental: number;
+  monthlyCap: number;
+}
+
+export interface Bill {
+  id: string;
+  client: string;
+  period: string; // YYYY-MM
+  baseFee: number;
+  incrementalKyc: number;
+  feePerUser: number;
+  performanceFee: number;
+  monthlyCap: number;
+  capApplied: boolean;
+  total: number;
+  status: "draft" | "issued" | "confirmed";
+  reconciliation: "pending" | "matched" | "mismatch";
+  createdAt: string;
+}
+
+export interface AuditLog {
+  id: string;
+  actor: string;
+  action: string; // engine action type
+  module: string; // nav path
+  customerId?: string | undefined;
+  taskId?: string | undefined;
+  before?: string | undefined;
+  after?: string | undefined;
+  at: string;
+  result: "success" | "failed" | "blocked";
+  detail: string;
+}
+
+export interface Integration {
+  id: string;
+  name: string;
+  source: string;
+  kind: "rest" | "webhook" | "s3" | "kafka";
+  status: "connected" | "disconnected" | "error";
+  fieldMapping: { from: string; to: string }[];
+  lastSyncAt?: string;
+  masking: "on" | "off";
+  customerStorage: boolean;
+  errors: { at: string; message: string }[];
+  syncLogs: { id: string; at: string; ok: boolean; rows: number }[];
 }
 
 export interface Attribution {
   experimentId: string;
   incrementalConversions: number;
   liftPct: number;
-}
-
-export interface BillingRecord {
-  id: string;
-  month: string;
-  baseFee: number;
-  performanceFee: number;
-  capApplied: boolean;
 }
 
 export interface PendingIssue {

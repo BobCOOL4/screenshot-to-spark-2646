@@ -5,8 +5,9 @@ import type { AgentTask } from "@/lib/mock/types";
 const tone: Record<AgentTask["status"], string> = {
   queued: "bg-muted text-muted-foreground",
   running: "bg-accent text-accent-foreground",
-  succeeded: "bg-success-soft text-success",
-  completed: "bg-success text-primary-foreground",
+  completed: "bg-success-soft text-success",
+  blocked: "bg-danger-soft text-destructive",
+  cancelled: "bg-muted text-muted-foreground line-through",
   failed: "bg-danger-soft text-destructive",
   handoff: "bg-warning-soft text-warning",
 };

@@ -1,6 +1,8 @@
+import { p2 } from "./i18n-dict-p2";
+
 const d = <T extends Record<string, { zh: string; en: string }>>(x: T) => x;
 
-export const dict = d({
+const base = d({
   "app.name": { zh: "Lifecycle Agent", en: "Lifecycle Agent" },
   "app.sub": { zh: "用户生命周期智能运营平台", en: "Customer Lifecycle Intelligence" },
   "demo.badge": { zh: "Demo 数据", en: "Demo data" },
@@ -87,16 +89,20 @@ export const dict = d({
   "ch.in_app": { zh: "站内信", en: "In-app" },
   "ch.email": { zh: "Email", en: "Email" },
   "ch.im": { zh: "授权 IM", en: "Authorized IM" },
-  "st.queued": { zh: "排队中", en: "Queued" },
+  "ch.sms": { zh: "短信（预留）", en: "SMS (reserved)" },
+  "st.queued": { zh: "待执行", en: "Queued" },
+  "st.blocked": { zh: "已拦截", en: "Blocked" },
+  "st.cancelled": { zh: "已取消", en: "Cancelled" },
   "st.running": { zh: "执行中", en: "Running" },
-  "st.succeeded": { zh: "已触达", en: "Delivered" },
   "st.failed": { zh: "失败", en: "Failed" },
-  "st.handoff": { zh: "人工接管", en: "Handoff" },
-  "st.completed": { zh: "已转化", en: "Converted" },
+  "st.handoff": { zh: "人工处理中", en: "Human handling" },
+  "st.completed": { zh: "已完成", en: "Completed" },
   "ph.title": { zh: "模块建设中", en: "Module in progress" },
   "ph.desc": { zh: "该模块将在后续阶段开发。以下是规划的核心能力：", en: "This module ships in a later phase. Planned capabilities:" },
   "ph.back": { zh: "返回工作台", en: "Back to dashboard" },
   "ph.liveData": { zh: "共享数据快照", en: "Shared data snapshot" },
 });
+
+export const dict = { ...base, ...p2 };
 
 export type DictKey = keyof typeof dict;

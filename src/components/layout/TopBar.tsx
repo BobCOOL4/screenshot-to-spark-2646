@@ -12,6 +12,7 @@ import {
 import { NAV } from "@/lib/nav";
 import { useI18n } from "@/lib/i18n";
 import { useDemoStore } from "@/lib/store";
+import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 
 export function TopBar() {
   const { t, lang, setLang } = useI18n();
@@ -57,10 +58,11 @@ export function TopBar() {
         <Button variant="ghost" size="sm" onClick={() => setLang(lang === "zh" ? "en" : "zh")} aria-label="Switch language">
           <Languages className="h-4 w-4" /> {lang === "zh" ? "EN" : "中文"}
         </Button>
-        <Button variant="ghost" size="icon" aria-label={t("demo.reset")} title={t("demo.reset")}
-          onClick={() => { dispatch({ type: "reset" }); toast.success(t("demo.resetDone")); }}>
-          <RotateCcw className="h-4 w-4" />
-        </Button>
+        <ConfirmDialog
+          trigger={<Button variant="ghost" size="icon" aria-label={t("demo.reset")} title={t("demo.reset")}><RotateCcw className="h-4 w-4" /></Button>}
+          title={t("demo.resetConfirmTitle")} description={t("demo.resetConfirmDesc")} confirmLabel={t("demo.reset")} destructive
+          onConfirm={() => { dispatch({ type: "reset" }); toast.success(t("demo.resetDone")); }}
+        />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon" className="relative" aria-label={t("top.notifications")}>

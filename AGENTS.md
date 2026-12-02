@@ -35,3 +35,8 @@ use the editor.
 - Performance fees are computed only from experiment-attributed incremental conversions (src/lib/billing.ts) — product requirement.
 - UI strings live in src/lib/i18n-dict.ts (zh default, en); use t(key), no hard-coded copy.
 - Navigation and module phases (P0/P1/P2) are defined once in src/lib/nav.ts.
+- Every simulated business operation is an event in src/lib/engine.ts (applyAction): it updates all linked entities and writes one audit entry — keeps modules in sync and auditable.
+- Billing params live in store state (billingParams), not constants; computeBilling takes them as an argument — prices are Demo values and must stay editable.
+- Store state carries a schema version; bump SCHEMA_VERSION (seed.ts) and the storage key when the shape changes so stale localStorage is ignored.
+- Modules dispatch through useSimulate (components/common) for unified success/failed/blocked toasts; shared UI (DataTable, DetailDrawer, FormDialog, ConfirmDialog, StatusTag, SimMark, pickers, Records) lives in src/components/common.
+- Enum labels use tr(`e.<value>`) / tr(`act.<action>`) from src/lib/i18n-dict-p2.ts; unknown keys fall back to the raw value.

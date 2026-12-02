@@ -1,57 +1,51 @@
 import { createContext, useContext, useEffect, useMemo, useReducer, type ReactNode } from "react";
-import { DEMO_TODAY, seedData } from "./mock/seed";
-import type { Customer, LifecycleStage } from "./mock/types";
+import { DEMO_TODAY, SCHEMA_VERSION, seedData, type DemoState } from "./mock/seed";
+import type { Customer, Experiment, LifecycleStage } from "./mock/types";
 import { computeBilling } from "./billing";
+import { reducer, type Action } from "./engine";
 
-type State = ReturnType<typeof seedData>;
-type Action =
-  | { type: "passKyc"; customerId: string }
-  | { type: "resolveIssue"; id: string }
-  | { type: "hydrate"; state: State }
-  | { type: "reset" };
+type State = DemoState;
+export type { Action };
 
-const KEY = "lifecycle-agent-demo-v2";
-
-function reducer(state: State, action: Action): State {
-  switch (action.type) {
-    case "hydrate":
-      return action.state;
-    case "reset":
-      return seedData();
-    case "resolveIssue":
-      return { ...state, issues: state.issues.map((i) => (i.id === action.id ? { ...i, resolved: true } : i)) };
-    case "passKyc": {
-      const at = new Date().toISOString();
-      return {
-        ...state,
-        customers: state.customers.map((c) =>
-          c.id === action.customerId && (c.stage === "registered_no_kyc" || c.stage === "kyc_rejected")
-            ? { ...c, stage: "kyc_passed_no_deposit", timeline: [...c.timeline, { id: `${c.id}-p${at}`, at, type: "kyc_pass", note: "kyc_pass" }] }
-            : c,
-        ),
-        tasks: state.tasks.map((t) => (t.customerId === action.customerId && t.agent === "kyc" ? { ...t, status: "completed" } : t)),
-      };
-    }
-  }
-}
+const KEY = "lifecycle-agent-demo-v3";
 
 const KYC_DONE: LifecycleStage[] = ["kyc_passed_no_deposit", "deposited_no_trade", "active"];
 
+/** Group numbers, conversion rates and lift for any experiment. EXP-001 is derived from customers. */
+export function experimentStats(s: State, e: Experiment) {
+  let tr: { users: number; exposed: number; conversions: number };
+  let ct: { users: number; exposed: number; conversions: number };
+  if (e.derived) {
+    const cohort = s.customers.filter((c) => c.kycCohort);
+    const grp = (k: Customer["experimentGroup"]) => {
+      const users = cohort.filter((c) => c.experimentGroup === k);
+      const exposed = k === "treatment" ? users.filter((c) => s.tasks.some((t) => t.customerId === c.id && t.agent === "kyc")).length : 0;
+      return { users: users.length, exposed, conversions: users.filter((c) => KYC_DONE.includes(c.stage)).length };
+    };
+    tr = grp("treatment"); ct = grp("control");
+  } else {
+    tr = e.groups[0]; ct = e.groups[1];
+  }
+  const rate = (g: { users: number; conversions: number }) => (g.users ? g.conversions / g.users : 0);
+  const treatment = { ...tr, rate: rate(tr) };
+  const control = { ...ct, rate: rate(ct) };
+  const absLift = treatment.rate - control.rate;
+  const relLift = control.rate ? absLift / control.rate : 0;
+  const incremental = Math.max(0, Math.round(treatment.conversions - treatment.users * control.rate));
+  return { treatment, control, absLift, relLift, incremental };
+}
+
 export function computeMetrics(s: State) {
   const by = (st: LifecycleStage) => s.customers.filter((c) => c.stage === st).length;
-  const cohort = s.customers.filter((c) => c.kycCohort);
-  const grp = (k: Customer["experimentGroup"]) => {
-    const users = cohort.filter((c) => c.experimentGroup === k);
-    const conv = users.filter((c) => KYC_DONE.includes(c.stage)).length;
-    return { users: users.length, conversions: conv, rate: users.length ? conv / users.length : 0 };
-  };
-  const treatment = grp("treatment");
-  const control = grp("control");
-  const incremental = Math.max(0, Math.round(treatment.conversions - treatment.users * control.rate));
-  const kycTotal = cohort.length;
+  const exp1 = s.experiments.find((e) => e.id === "EXP-001");
+  const ex = exp1 ? experimentStats(s, exp1) : null;
+  const treatment = ex?.treatment ?? { users: 0, exposed: 0, conversions: 0, rate: 0 };
+  const control = ex?.control ?? { users: 0, exposed: 0, conversions: 0, rate: 0 };
+  const incremental = ex?.incremental ?? 0;
+  const kycTotal = treatment.users + control.users;
   const kycPassed = treatment.conversions + control.conversions;
-  const finished = s.tasks.filter((t) => t.status === "succeeded" || t.status === "completed" || t.status === "failed").length;
-  const ok = s.tasks.filter((t) => t.status === "succeeded" || t.status === "completed").length;
+  const finished = s.tasks.filter((t) => t.status === "completed" || t.status === "failed").length;
+  const ok = s.tasks.filter((t) => t.status === "completed").length;
   return {
     totalUsers: s.customers.length,
     stageCounts: {
@@ -68,7 +62,7 @@ export function computeMetrics(s: State) {
     successRate: finished ? ok / finished : 0,
     handoffRate: s.tasks.length ? s.tasks.filter((t) => t.status === "handoff").length / s.tasks.length : 0,
     treatment, control,
-    billing: computeBilling(incremental),
+    billing: computeBilling(incremental, s.billingParams),
   };
 }
 
@@ -81,7 +75,10 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const raw = window.localStorage.getItem(KEY);
     if (raw) {
-      try { dispatch({ type: "hydrate", state: JSON.parse(raw) as State }); } catch { /* ignore corrupt demo state */ }
+      try {
+        const parsed = JSON.parse(raw) as State;
+        if (parsed.version === SCHEMA_VERSION) dispatch({ type: "hydrate", state: parsed });
+      } catch { /* ignore corrupt demo state */ }
     }
   }, []);
   useEffect(() => {

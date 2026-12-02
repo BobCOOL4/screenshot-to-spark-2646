@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { dict, type DictKey } from "./i18n-dict";
+import { enumLabels } from "./i18n-dict-p2";
 
 export type Lang = "zh" | "en";
-const Ctx = createContext<{ lang: Lang; setLang: (l: Lang) => void; t: (k: DictKey) => string } | null>(null);
+const Ctx = createContext<{ lang: Lang; setLang: (l: Lang) => void; t: (k: DictKey) => string; tr: (k: string, vars?: Record<string, string | number>) => string } | null>(null);
 
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>("zh");
@@ -18,7 +19,14 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     window.localStorage.setItem("la-lang", l);
   }, []);
   const t = useCallback((k: DictKey) => dict[k][lang], [lang]);
-  return <Ctx.Provider value={{ lang, setLang, t }}>{children}</Ctx.Provider>;
+  /** Loose lookup for enum labels and templated strings; falls back to the raw key's last segment. */
+  const tr = useCallback((k: string, vars?: Record<string, string | number>) => {
+    const e = (dict as Record<string, { zh: string; en: string }>)[k] ?? enumLabels[k];
+    let s = e ? e[lang] : k.slice(k.indexOf(".") + 1);
+    if (vars) for (const [n, v] of Object.entries(vars)) s = s.replace(`{${n}}`, String(v));
+    return s;
+  }, [lang]);
+  return <Ctx.Provider value={{ lang, setLang, t, tr }}>{children}</Ctx.Provider>;
 }
 
 export function useI18n() {

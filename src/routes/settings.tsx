@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ModulePlaceholder } from "@/components/common/ModulePlaceholder";
+import { DemoConsole } from "@/components/demo/DemoConsole";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
@@ -12,5 +13,15 @@ export const Route = createFileRoute("/settings")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: () => <ModulePlaceholder path="/settings" />,
+  component: SettingsPage,
 });
+
+function SettingsPage() {
+  return (
+    <div className="mx-auto max-w-[1440px]">
+      <ModulePlaceholder path="/settings" />
+      <DemoConsole />
+    </div>
+  );
+}
+
