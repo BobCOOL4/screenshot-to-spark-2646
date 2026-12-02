@@ -43,3 +43,6 @@ use the editor.
 - User-center views (lifecycle buckets, auto tags, value tier, priority, ops buckets) are derived in src/lib/customers.ts, never stored — keeps them consistent after every event.
 - Auto tags (TagDef.auto) are computed from data and cannot be attached, removed or deleted by hand; only manual tags live in Customer.tags.
 - Phase 3+ UI strings go in src/lib/i18n-dict-p3.ts and are read with tr(key).
+- KYC-agent views (blocker, intent, pool status, trends, per-strategy/channel stats) are derived in src/lib/kyc.ts; preset strategies A–F, knowledge and templates live in src/lib/kyc-content.ts — one source for every KYC page.
+- Phase 4+ (KYC agent) strings go in src/lib/i18n-dict-p4.ts, read with tr(key).
+- Preset strategies and knowledge items carry preset=true and cannot be deleted; all saved copy passes checkContent — compliance requirement.

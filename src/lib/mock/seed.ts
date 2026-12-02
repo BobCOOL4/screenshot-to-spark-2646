@@ -255,7 +255,22 @@ export function seedData() {
     for (const t of own) t.strategyId = kycStrategyFor(c, DEMO_TODAY);
   }
 
-  const strategies: Strategy[] = [...KYC_STRATEGIES.map((x) => ({ ...x, channels: [...x.channels] })), ...BLOCKERS.flatMap((b, k) => (["deposit", "reactivation"] as AgentKind[]).map((a) => ({
+  // Historic KYC guidance for treatment users who already passed, so guided conversion is measurable.
+  for (const c of customers) {
+    if (!c.kycCohort || c.kycStatus !== "passed" || c.experimentGroup !== "treatment" || r4() > 0.7) continue;
+    const passAt = c.timeline.find((e) => e.type === "kyc_pass")?.at ?? c.registeredAt;
+    const at = new Date(Math.max(new Date(c.registeredAt).getTime(), new Date(passAt).getTime() - 86400000)).toISOString();
+    c.kycBlocker = inferKycBlocker({ ...c, stage: "registered_no_kyc" }, DEMO_TODAY);
+    c.kycIdentifiedAt = at;
+    const tid = `T${String(tasks.length + 1).padStart(5, "0")}`;
+    const channel = CHANNELS[Math.floor(r4() * 3)] ?? "in_app";
+    tasks.push({ id: tid, customerId: c.id, agentId: AGENT_ID.kyc, agent: "kyc", channel: channel === "im" && !c.consent.im ? "in_app" : channel, type: "kyc_guide",
+      triggerReason: `kyc_${c.kycBlocker}`, userStage: "registered_no_kyc", strategyId: kycStrategyFor({ ...c, stage: "registered_no_kyc" }, DEMO_TODAY),
+      content: CONTENT[c.blocker ?? "documents"] ?? "", status: "completed", createdAt: at, executedAt: at, result: "converted", handoff: false, title: `kyc:${c.kycBlocker}` });
+    c.timeline.push({ id: `${c.id}-kt`, at, type: "agent_touch", note: channel, taskId: tid });
+  }
+
+  const strategies: Strategy[] = [...KYC_STRATEGIES.map((x) => ({ ...x, channels: [...x.channels] })), ...BLOCKERS.flatMap((b, k) => (["deposit", "reactivation"] as AgentKind[]).map((a): Strategy => ({
     id: `ST-${a.toUpperCase()}-${b}`, name: `${a}·${b}`, agentId: AGENT_ID[a],
     audience: a === "kyc" ? "registered_no_kyc,kyc_rejected" : a === "deposit" ? "kyc_passed_no_deposit" : "dormant",
     trigger: `blocker=${b}`, rationale: CONTENT[b] ?? "", action: CONTENT[b] ?? "", priority: k + 1,

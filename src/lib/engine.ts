@@ -522,7 +522,8 @@ function step(c: Ctx, a: Ev) {
       const st = s.strategies.find((x) => x.id === a.id);
       if (!st) { c.log = { result: "failed", detail: a.id }; return; }
       const id = nextId(c, "ST-", 4);
-      c.s = { ...c.s, strategies: [{ ...st, id, name: `${st.name} (copy)`, enabled: false }, ...c.s.strategies] };
+      const { en: _en, ...rest } = st;
+      c.s = { ...c.s, strategies: [{ ...rest, id, name: `${st.name}（副本）`, enabled: false, preset: false, priority: st.priority + 10 }, ...c.s.strategies] };
       c.log = { result: "success", detail: `${a.id} → ${id}` };
       return;
     }
@@ -928,7 +929,8 @@ function guideKyc(c: Ctx, customerId: string, channel: Channel, template?: Templ
     c.s = { ...c.s, tasks: c.s.tasks.map((t) => (t.id === taskId ? { ...t, status: "completed", result: "delivered", executedAt: c.at, content: text } : t)) };
     bumpAgent(c, AGENT_ID.kyc, "runs"); bumpAgent(c, AGENT_ID.kyc, "successes"); bumpChannel(c, channel, true);
   } else {
-    c.s = { ...c.s, tasks: c.s.tasks.map((t) => (t.id === taskId ? { ...t, content: text } : t)) };
+    c.s = { ...c.s, tasks: c.s.tasks.map((t) => (t.id === taskId ? { ...t, content: text } : t)),
+      blocks: c.s.blocks.map((b) => (b.taskId === taskId ? { ...b, excerpt: `[${channel}] ${text}` } : b)) };
   }
   const msg = (v: Conversation) => ({ id: `${v.id}-m${v.messages.length + 1}`, from: "agent" as const, text, textEn: fill(tpl.en, "en"), at: c.at, status: blocked ? "blocked" as const : "delivered" as const, source: `tpl:${tid}` });
   const conv = c.s.conversations.find((v) => v.customerId === u.id && v.agentId === AGENT_ID.kyc && v.channel === channel && v.status !== "closed");

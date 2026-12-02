@@ -45,7 +45,7 @@ export function TrendChart() {
               <XAxis dataKey="label" fontSize={11} tickLine={false} />
               <YAxis fontSize={11} tickLine={false} allowDecimals={false} width={32} />
               <Tooltip {...tip} /><Legend wrapperStyle={{ fontSize: 12 }} />
-              {SERIES.map((s) => <Bar key={s.k} dataKey={s.k} name={tr(`k.s.${s.k}`)} fill={s.c} radius={[3, 3, 0, 0]} />)}
+              {SERIES.map((s) => <Bar isAnimationActive={false} key={s.k} dataKey={s.k} name={tr(`k.s.${s.k}`)} fill={s.c} radius={[3, 3, 0, 0]} />)}
             </BarChart>
           )}
         </ResponsiveContainer>

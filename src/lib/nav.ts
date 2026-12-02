@@ -56,3 +56,14 @@ export const NAV: NavItem[] = [
 ];
 
 export const navByPath = (p: NavPath) => NAV.find((n) => n.path === p)!;
+
+/** KYC agent sub-pages, shown in the sidebar and the module's tab bar. */
+export const KYC_SUBNAV = [
+  { to: "/kyc-agent", key: "k.nav.overview" },
+  { to: "/kyc-agent/pool", key: "k.nav.pool" },
+  { to: "/kyc-agent/blockers", key: "k.nav.blockers" },
+  { to: "/kyc-agent/strategies", key: "k.nav.strategies" },
+  { to: "/kyc-agent/conversations", key: "k.nav.conversations" },
+  { to: "/kyc-agent/knowledge", key: "k.nav.knowledge" },
+  { to: "/kyc-agent/analytics", key: "k.nav.analytics" },
+] as const;

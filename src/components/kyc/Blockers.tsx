@@ -69,11 +69,11 @@ export function Blockers() {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={bl.map((b) => ({ name: tr(`kb.${b.key}`), rate: +(b.rate * 100).toFixed(1), guided: +(b.guidedRate * 100).toFixed(1) }))}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                <XAxis dataKey="name" fontSize={11} tickLine={false} interval={0} />
+                <XAxis dataKey="name" fontSize={11} tickLine={false} />
                 <YAxis fontSize={11} unit="%" width={40} />
                 <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} /><Legend wrapperStyle={{ fontSize: 12 }} />
-                <Bar dataKey="rate" name={tr("k.bl.rate")} fill="var(--chart-1)" radius={[3, 3, 0, 0]} />
-                <Bar dataKey="guided" name={tr("k.bl.guideRate")} fill="var(--chart-3)" radius={[3, 3, 0, 0]} />
+                <Bar isAnimationActive={false} dataKey="rate" name={tr("k.bl.rate")} fill="var(--chart-1)" radius={[3, 3, 0, 0]} />
+                <Bar isAnimationActive={false} dataKey="guided" name={tr("k.bl.guideRate")} fill="var(--chart-3)" radius={[3, 3, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

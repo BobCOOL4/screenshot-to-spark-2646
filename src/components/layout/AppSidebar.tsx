@@ -2,16 +2,16 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { Orbit } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
-  SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar,
+  SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem, useSidebar,
 } from "@/components/ui/sidebar";
 import { PhaseBadge } from "@/components/common/PhaseBadge";
-import { NAV } from "@/lib/nav";
+import { KYC_SUBNAV, NAV } from "@/lib/nav";
 import { useI18n } from "@/lib/i18n";
 
 const GROUPS = ["nav.group.core", "nav.group.agents", "nav.group.platform", "nav.group.system"] as const;
 
 export function AppSidebar() {
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const { state } = useSidebar();
   const collapsed = state === "collapsed";
   const path = useRouterState({ select: (r) => r.location.pathname });
@@ -48,6 +48,17 @@ export function AppSidebar() {
                           {!collapsed && <PhaseBadge phase={n.phase} />}
                         </Link>
                       </SidebarMenuButton>
+                      {n.path === "/kyc-agent" && active && !collapsed && (
+                        <SidebarMenuSub>
+                          {KYC_SUBNAV.map((sub) => (
+                            <SidebarMenuSubItem key={sub.to}>
+                              <SidebarMenuSubButton asChild isActive={path === sub.to || path === `${sub.to}/`}>
+                                <Link to={sub.to}>{tr(sub.key)}</Link>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                          ))}
+                        </SidebarMenuSub>
+                      )}
                     </SidebarMenuItem>
                   );
                 })}

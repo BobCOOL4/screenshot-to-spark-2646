@@ -1,16 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ModulePlaceholder } from "@/components/common/ModulePlaceholder";
+import { KycLayout } from "@/components/kyc/KycLayout";
 
 export const Route = createFileRoute("/kyc-agent")({
   head: () => ({
     meta: [
-      { title: "KYC 转化 Agent · Lifecycle Agent" },
-      { name: "description", content: "Lifecycle Agent KYC 转化 Agent 模块（Demo）" },
-      { property: "og:title", content: "KYC 转化 Agent · Lifecycle Agent" },
-      { property: "og:description", content: "Lifecycle Agent KYC 转化 Agent 模块（Demo）" },
+      { title: "总览 · KYC 转化 Agent · Lifecycle Agent" },
+      { name: "description", content: "KYC 转化 Agent：总览（Demo 模拟数据）" },
+      { property: "og:title", content: "总览 · KYC 转化 Agent" },
+      { property: "og:description", content: "KYC 转化 Agent：总览（Demo）" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: () => <ModulePlaceholder path="/kyc-agent" />,
+  component: KycLayout,
 });

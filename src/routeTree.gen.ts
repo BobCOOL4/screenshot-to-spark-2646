@@ -21,6 +21,13 @@ import { Route as IntegrationsRouteImport } from './routes/integrations'
 import { Route as KycAgentRouteImport } from './routes/kyc-agent'
 import { Route as ReactivationAgentRouteImport } from './routes/reactivation-agent'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as KycAgentIndexRouteImport } from './routes/kyc-agent.index'
+import { Route as KycAgentAnalyticsRouteImport } from './routes/kyc-agent.analytics'
+import { Route as KycAgentBlockersRouteImport } from './routes/kyc-agent.blockers'
+import { Route as KycAgentConversationsRouteImport } from './routes/kyc-agent.conversations'
+import { Route as KycAgentKnowledgeRouteImport } from './routes/kyc-agent.knowledge'
+import { Route as KycAgentPoolRouteImport } from './routes/kyc-agent.pool'
+import { Route as KycAgentStrategiesRouteImport } from './routes/kyc-agent.strategies'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -82,6 +89,41 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const KycAgentIndexRoute = KycAgentIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => KycAgentRoute,
+} as any)
+const KycAgentAnalyticsRoute = KycAgentAnalyticsRouteImport.update({
+  id: '/analytics',
+  path: '/analytics',
+  getParentRoute: () => KycAgentRoute,
+} as any)
+const KycAgentBlockersRoute = KycAgentBlockersRouteImport.update({
+  id: '/blockers',
+  path: '/blockers',
+  getParentRoute: () => KycAgentRoute,
+} as any)
+const KycAgentConversationsRoute = KycAgentConversationsRouteImport.update({
+  id: '/conversations',
+  path: '/conversations',
+  getParentRoute: () => KycAgentRoute,
+} as any)
+const KycAgentKnowledgeRoute = KycAgentKnowledgeRouteImport.update({
+  id: '/knowledge',
+  path: '/knowledge',
+  getParentRoute: () => KycAgentRoute,
+} as any)
+const KycAgentPoolRoute = KycAgentPoolRouteImport.update({
+  id: '/pool',
+  path: '/pool',
+  getParentRoute: () => KycAgentRoute,
+} as any)
+const KycAgentStrategiesRoute = KycAgentStrategiesRouteImport.update({
+  id: '/strategies',
+  path: '/strategies',
+  getParentRoute: () => KycAgentRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -93,9 +135,16 @@ export interface FileRoutesByFullPath {
   '/deposit-agent': typeof DepositAgentRoute
   '/experiments': typeof ExperimentsRoute
   '/integrations': typeof IntegrationsRoute
-  '/kyc-agent': typeof KycAgentRoute
+  '/kyc-agent': typeof KycAgentRouteWithChildren
   '/reactivation-agent': typeof ReactivationAgentRoute
   '/settings': typeof SettingsRoute
+  '/kyc-agent/analytics': typeof KycAgentAnalyticsRoute
+  '/kyc-agent/blockers': typeof KycAgentBlockersRoute
+  '/kyc-agent/conversations': typeof KycAgentConversationsRoute
+  '/kyc-agent/knowledge': typeof KycAgentKnowledgeRoute
+  '/kyc-agent/pool': typeof KycAgentPoolRoute
+  '/kyc-agent/strategies': typeof KycAgentStrategiesRoute
+  '/kyc-agent/': typeof KycAgentIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -107,9 +156,15 @@ export interface FileRoutesByTo {
   '/deposit-agent': typeof DepositAgentRoute
   '/experiments': typeof ExperimentsRoute
   '/integrations': typeof IntegrationsRoute
-  '/kyc-agent': typeof KycAgentRoute
   '/reactivation-agent': typeof ReactivationAgentRoute
   '/settings': typeof SettingsRoute
+  '/kyc-agent/analytics': typeof KycAgentAnalyticsRoute
+  '/kyc-agent/blockers': typeof KycAgentBlockersRoute
+  '/kyc-agent/conversations': typeof KycAgentConversationsRoute
+  '/kyc-agent/knowledge': typeof KycAgentKnowledgeRoute
+  '/kyc-agent/pool': typeof KycAgentPoolRoute
+  '/kyc-agent/strategies': typeof KycAgentStrategiesRoute
+  '/kyc-agent': typeof KycAgentIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -122,9 +177,16 @@ export interface FileRoutesById {
   '/deposit-agent': typeof DepositAgentRoute
   '/experiments': typeof ExperimentsRoute
   '/integrations': typeof IntegrationsRoute
-  '/kyc-agent': typeof KycAgentRoute
+  '/kyc-agent': typeof KycAgentRouteWithChildren
   '/reactivation-agent': typeof ReactivationAgentRoute
   '/settings': typeof SettingsRoute
+  '/kyc-agent/analytics': typeof KycAgentAnalyticsRoute
+  '/kyc-agent/blockers': typeof KycAgentBlockersRoute
+  '/kyc-agent/conversations': typeof KycAgentConversationsRoute
+  '/kyc-agent/knowledge': typeof KycAgentKnowledgeRoute
+  '/kyc-agent/pool': typeof KycAgentPoolRoute
+  '/kyc-agent/strategies': typeof KycAgentStrategiesRoute
+  '/kyc-agent/': typeof KycAgentIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -141,6 +203,13 @@ export interface FileRouteTypes {
     | '/kyc-agent'
     | '/reactivation-agent'
     | '/settings'
+    | '/kyc-agent/analytics'
+    | '/kyc-agent/blockers'
+    | '/kyc-agent/conversations'
+    | '/kyc-agent/knowledge'
+    | '/kyc-agent/pool'
+    | '/kyc-agent/strategies'
+    | '/kyc-agent/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -152,9 +221,15 @@ export interface FileRouteTypes {
     | '/deposit-agent'
     | '/experiments'
     | '/integrations'
-    | '/kyc-agent'
     | '/reactivation-agent'
     | '/settings'
+    | '/kyc-agent/analytics'
+    | '/kyc-agent/blockers'
+    | '/kyc-agent/conversations'
+    | '/kyc-agent/knowledge'
+    | '/kyc-agent/pool'
+    | '/kyc-agent/strategies'
+    | '/kyc-agent'
   id:
     | '__root__'
     | '/'
@@ -169,6 +244,13 @@ export interface FileRouteTypes {
     | '/kyc-agent'
     | '/reactivation-agent'
     | '/settings'
+    | '/kyc-agent/analytics'
+    | '/kyc-agent/blockers'
+    | '/kyc-agent/conversations'
+    | '/kyc-agent/knowledge'
+    | '/kyc-agent/pool'
+    | '/kyc-agent/strategies'
+    | '/kyc-agent/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -181,7 +263,7 @@ export interface RootRouteChildren {
   DepositAgentRoute: typeof DepositAgentRoute
   ExperimentsRoute: typeof ExperimentsRoute
   IntegrationsRoute: typeof IntegrationsRoute
-  KycAgentRoute: typeof KycAgentRoute
+  KycAgentRoute: typeof KycAgentRouteWithChildren
   ReactivationAgentRoute: typeof ReactivationAgentRoute
   SettingsRoute: typeof SettingsRoute
 }
@@ -272,8 +354,81 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/kyc-agent/': {
+      id: '/kyc-agent/'
+      path: '/'
+      fullPath: '/kyc-agent/'
+      preLoaderRoute: typeof KycAgentIndexRouteImport
+      parentRoute: typeof KycAgentRoute
+    }
+    '/kyc-agent/analytics': {
+      id: '/kyc-agent/analytics'
+      path: '/analytics'
+      fullPath: '/kyc-agent/analytics'
+      preLoaderRoute: typeof KycAgentAnalyticsRouteImport
+      parentRoute: typeof KycAgentRoute
+    }
+    '/kyc-agent/blockers': {
+      id: '/kyc-agent/blockers'
+      path: '/blockers'
+      fullPath: '/kyc-agent/blockers'
+      preLoaderRoute: typeof KycAgentBlockersRouteImport
+      parentRoute: typeof KycAgentRoute
+    }
+    '/kyc-agent/conversations': {
+      id: '/kyc-agent/conversations'
+      path: '/conversations'
+      fullPath: '/kyc-agent/conversations'
+      preLoaderRoute: typeof KycAgentConversationsRouteImport
+      parentRoute: typeof KycAgentRoute
+    }
+    '/kyc-agent/knowledge': {
+      id: '/kyc-agent/knowledge'
+      path: '/knowledge'
+      fullPath: '/kyc-agent/knowledge'
+      preLoaderRoute: typeof KycAgentKnowledgeRouteImport
+      parentRoute: typeof KycAgentRoute
+    }
+    '/kyc-agent/pool': {
+      id: '/kyc-agent/pool'
+      path: '/pool'
+      fullPath: '/kyc-agent/pool'
+      preLoaderRoute: typeof KycAgentPoolRouteImport
+      parentRoute: typeof KycAgentRoute
+    }
+    '/kyc-agent/strategies': {
+      id: '/kyc-agent/strategies'
+      path: '/strategies'
+      fullPath: '/kyc-agent/strategies'
+      preLoaderRoute: typeof KycAgentStrategiesRouteImport
+      parentRoute: typeof KycAgentRoute
+    }
   }
 }
+
+interface KycAgentRouteChildren {
+  KycAgentAnalyticsRoute: typeof KycAgentAnalyticsRoute
+  KycAgentBlockersRoute: typeof KycAgentBlockersRoute
+  KycAgentConversationsRoute: typeof KycAgentConversationsRoute
+  KycAgentKnowledgeRoute: typeof KycAgentKnowledgeRoute
+  KycAgentPoolRoute: typeof KycAgentPoolRoute
+  KycAgentStrategiesRoute: typeof KycAgentStrategiesRoute
+  KycAgentIndexRoute: typeof KycAgentIndexRoute
+}
+
+const KycAgentRouteChildren: KycAgentRouteChildren = {
+  KycAgentAnalyticsRoute: KycAgentAnalyticsRoute,
+  KycAgentBlockersRoute: KycAgentBlockersRoute,
+  KycAgentConversationsRoute: KycAgentConversationsRoute,
+  KycAgentKnowledgeRoute: KycAgentKnowledgeRoute,
+  KycAgentPoolRoute: KycAgentPoolRoute,
+  KycAgentStrategiesRoute: KycAgentStrategiesRoute,
+  KycAgentIndexRoute: KycAgentIndexRoute,
+}
+
+const KycAgentRouteWithChildren = KycAgentRoute._addFileChildren(
+  KycAgentRouteChildren,
+)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
@@ -285,7 +440,7 @@ const rootRouteChildren: RootRouteChildren = {
   DepositAgentRoute: DepositAgentRoute,
   ExperimentsRoute: ExperimentsRoute,
   IntegrationsRoute: IntegrationsRoute,
-  KycAgentRoute: KycAgentRoute,
+  KycAgentRoute: KycAgentRouteWithChildren,
   ReactivationAgentRoute: ReactivationAgentRoute,
   SettingsRoute: SettingsRoute,
 }

@@ -60,7 +60,7 @@ export function KycOverview() {
                 <XAxis type="number" fontSize={11} allowDecimals={false} />
                 <YAxis type="category" dataKey="name" fontSize={11} width={96} tickLine={false} />
                 <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
-                <Bar dataKey="users" name={tr("k.users")} radius={[0, 3, 3, 0]} cursor="pointer" onClick={(d: { key?: string }) => d.key && navigate({ to: "/kyc-agent/pool", search: { blocker: d.key } })}>
+                <Bar isAnimationActive={false} dataKey="users" name={tr("k.users")} radius={[0, 3, 3, 0]} cursor="pointer" onClick={(d: { key?: string }) => d.key && navigate({ to: "/kyc-agent/pool", search: { blocker: d.key } })}>
                   {bl.map((b, i) => <Cell key={b.key} fill={COLORS[i] ?? "var(--chart-1)"} />)}
                 </Bar>
               </BarChart>
