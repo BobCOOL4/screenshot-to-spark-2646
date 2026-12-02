@@ -13,6 +13,8 @@ export type GroupKind = "treatment" | "control";
 export type AgentKind = "kyc" | "deposit" | "reactivation";
 export type KycStatus = "not_submitted" | "pending_review" | "rejected" | "passed";
 export type Blocker = "documents" | "operation" | "channel" | "trust" | "complex";
+/** KYC-specific blocker shown by the KYC agent. A business aid, never an identity / AML verdict. */
+export type KycBlocker = "materials" | "address" | "rejected" | "process" | "trust" | "stalled";
 
 export interface LifecycleEvent {
   id: string;
@@ -20,7 +22,7 @@ export interface LifecycleEvent {
   type:
     | "register" | "kyc_submit" | "kyc_reject" | "kyc_pass" | "kyc_resubmit" | "deposit" | "trade"
     | "agent_touch" | "reply" | "dormant" | "reactivate" | "handoff" | "profile_edit"
-    | "login" | "kyc_enter" | "compliance_block" | "consent_change" | "ops_note";
+    | "login" | "kyc_enter" | "compliance_block" | "consent_change" | "ops_note" | "agent_identify";
   note: string;
   /** Related agent task, when the event came from one. */
   taskId?: string;
@@ -80,6 +82,11 @@ export interface Customer {
   owner: string; // human operator
   /** Member of the KYC conversion experiment population (EXP-001). */
   kycCohort: boolean;
+  /** KYC blocker as identified by the agent (or corrected by a human). */
+  kycBlocker?: KycBlocker;
+  kycBlockerManual?: boolean;
+  /** When the KYC agent identified this user's state; absent = not identified yet. */
+  kycIdentifiedAt?: string;
   timeline: LifecycleEvent[];
 }
 
@@ -121,6 +128,8 @@ export interface AgentTask {
   handoff: boolean;
   failReason?: "channel_error" | "consent_revoked" | "rate_limited" | "compliance_block";
   title: string;
+  /** Paused by an operator; paused tasks are not executed until resumed. */
+  paused?: boolean;
 }
 
 export interface AgentDecision {
@@ -138,6 +147,11 @@ export interface ConversationMessage {
   from: "agent" | "user" | "human";
   text: string;
   at: string;
+  /** English rendering of Demo content, when available. */
+  textEn?: string;
+  status?: "sent" | "delivered" | "read" | "blocked";
+  /** Template, strategy or event that produced the message. */
+  source?: string;
 }
 
 export interface Conversation {
@@ -169,7 +183,35 @@ export interface Strategy {
   frequencyLimit: string;
   enabled: boolean;
   goal: string;
+  description?: string;
+  content?: string;
+  maxTouches?: number;
+  cooldownHours?: number;
+  needsReview?: boolean;
+  /** System preset; cannot be deleted. */
+  preset?: boolean;
+  /** English copy of preset text; dropped once an operator edits the strategy. */
+  en?: { name: string; description: string; audience: string; trigger: string; content: string };
 }
+
+export type KnowledgeCategory =
+  | "kyc_flow" | "id_docs" | "address_docs" | "reject_reasons" | "resubmit" | "progress" | "pre_deposit" | "faq" | "compliance_copy";
+
+export interface KnowledgeItem {
+  id: string;
+  title: string;
+  category: KnowledgeCategory;
+  scenario: string;
+  body: string;
+  lang: "zh" | "en";
+  status: "enabled" | "disabled";
+  updatedAt: string;
+  uses: number;
+  preset: boolean;
+}
+
+export type TemplateKind = "first_guide" | "interrupt" | "materials" | "address" | "reject" | "resubmit" | "complete";
+export interface GuideTemplate { id: TemplateKind; zh: string; en: string; uses: number; updatedAt: string }
 
 export interface ChannelConfig {
   id: Channel;

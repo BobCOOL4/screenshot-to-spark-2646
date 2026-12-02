@@ -2,6 +2,8 @@ import type {
   Agent, AgentDecision, AgentKind, AgentTask, AuditLog, Bill, BillingParams, BlockRecord, Channel, ChannelConfig,
   ComplianceRule, Conversation, Customer, Experiment, Integration, LifecycleEvent, LifecycleStage, PendingIssue, Strategy, TagDef,
 } from "./types";
+import { KNOWLEDGE, KYC_STRATEGIES, TEMPLATES } from "../kyc-content";
+import { inferKycBlocker, kycStrategyFor } from "../kyc";
 
 // Deterministic PRNG so SSR and client render identical Demo data.
 export function rng(seed: number) {
@@ -12,7 +14,7 @@ export function rng(seed: number) {
   };
 }
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 const STAGES: { stage: LifecycleStage; weight: number }[] = [
   { stage: "registered_no_kyc", weight: 0.26 },
@@ -74,6 +76,13 @@ const CONTENT: Record<string, string> = {
   channel: "改用已授权渠道重新提醒",
   trust: "说明平台安全与数据保护措施",
   complex: "建议人工客服协助",
+};
+const CONTENT_EN: Record<string, string> = {
+  documents: "Reminder to prepare a valid ID, with photo tips",
+  operation: "Step-by-step walkthrough of KYC submission",
+  channel: "Reminder via an authorized channel",
+  trust: "How the platform protects your data",
+  complex: "Suggest human support",
 };
 
 export function seedData() {
@@ -206,8 +215,8 @@ export function seedData() {
         conversations.push({
           id: `CV${String(conversations.length + 1).padStart(4, "0")}`, customerId: id, agentId: AGENT_ID[agent], taskId: tid, channel,
           messages: [
-            { id: `${tid}-m1`, from: "agent", text: CONTENT[blocker ?? "documents"] ?? "", at: started },
-            ...(replied ? [{ id: `${tid}-m2`, from: "user" as const, text: blocker === "trust" ? "我的资料安全吗？" : "需要准备什么材料？", at: started }] : []),
+            { id: `${tid}-m1`, from: "agent", text: CONTENT[blocker ?? "documents"] ?? "", textEn: CONTENT_EN[blocker ?? "documents"] ?? "", at: started, status: replied ? "read" : "delivered", source: "strategy" },
+            ...(replied ? [{ id: `${tid}-m2`, from: "user" as const, text: blocker === "trust" ? "我的资料安全吗？" : "需要准备什么材料？", textEn: blocker === "trust" ? "Is my data safe?" : "What documents do I need?", at: started }] : []),
           ],
           ...(replied ? { intent: blocker === "trust" ? "ask_safety" as const : "ask_documents" as const } : {}),
           intentLevel: replied ? (r2() < 0.5 ? "high" : "medium") : "unknown",
@@ -234,13 +243,25 @@ export function seedData() {
     mkAgent("reactivation", "休眠召回 Agent", "/reactivation-agent", "v0.9", "paused"),
   ];
 
-  const strategies: Strategy[] = BLOCKERS.flatMap((b, k) => (["kyc", "deposit", "reactivation"] as AgentKind[]).map((a) => ({
+  // KYC agent: identified blocker, identification time and the strategy it picked (deterministic).
+  const r4 = rng(5150);
+  for (const c of customers) {
+    if (c.kycStatus === "passed") continue;
+    const own = tasks.filter((t) => t.customerId === c.id && t.agent === "kyc");
+    c.kycBlocker = inferKycBlocker(c, DEMO_TODAY);
+    if (own.length) c.kycIdentifiedAt = own[0]!.createdAt;
+    else if (r4() < 0.5) c.kycIdentifiedAt = iso(Math.floor(r4() * 5));
+    else delete c.kycBlocker;
+    for (const t of own) t.strategyId = kycStrategyFor(c, DEMO_TODAY);
+  }
+
+  const strategies: Strategy[] = [...KYC_STRATEGIES.map((x) => ({ ...x, channels: [...x.channels] })), ...BLOCKERS.flatMap((b, k) => (["deposit", "reactivation"] as AgentKind[]).map((a) => ({
     id: `ST-${a.toUpperCase()}-${b}`, name: `${a}·${b}`, agentId: AGENT_ID[a],
     audience: a === "kyc" ? "registered_no_kyc,kyc_rejected" : a === "deposit" ? "kyc_passed_no_deposit" : "dormant",
     trigger: `blocker=${b}`, rationale: CONTENT[b] ?? "", action: CONTENT[b] ?? "", priority: k + 1,
     channels: b === "channel" ? ["email", "in_app"] : ["in_app", "email", "im"],
-    frequencyLimit: "2/72h", enabled: !(a === "reactivation" && b === "complex"), goal: a === "kyc" ? "kyc_pass" : a === "deposit" ? "first_deposit" : "reactivation",
-  })));
+    frequencyLimit: "2/72h", enabled: !(a === "reactivation" && b === "complex"), goal: a === "deposit" ? "first_deposit" : "reactivation",
+  })))];
 
   const chStat = (ch: Channel) => {
     const ts = tasks.filter((t) => t.channel === ch);
@@ -328,6 +349,7 @@ export function seedData() {
     version: SCHEMA_VERSION, seq: 1000,
     customers, agents, tasks, decisions, conversations, strategies, channels, experiments,
     rules, blocks, billingParams, tagDefs: PRESET_TAGS.map((x) => ({ ...x })), bills, audit, integrations, issues,
+    knowledge: KNOWLEDGE.map((x) => ({ ...x })), templates: TEMPLATES.map((x) => ({ ...x })),
   };
 }
 

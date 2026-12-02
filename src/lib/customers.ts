@@ -122,7 +122,7 @@ export function opsBuckets(s: DemoState, u: Customer): OpsBucket[] {
 export function eventSource(type: LifecycleEvent["type"]): "user" | "agent" | "kyc_vendor" | "compliance" | "ops" | "system" {
   switch (type) {
     case "kyc_pass": case "kyc_reject": return "kyc_vendor";
-    case "agent_touch": return "agent";
+    case "agent_touch": case "agent_identify": return "agent";
     case "compliance_block": return "compliance";
     case "handoff": case "ops_note": case "profile_edit": return "ops";
     case "dormant": case "reactivate": return "system";
@@ -139,7 +139,7 @@ export function eventKind(e: LifecycleEvent, u: Customer): string {
 
 export const EVENT_KINDS = [
   "register", "login", "kyc_enter", "kyc_submit", "kyc_reject", "kyc_resubmit", "kyc_pass", "deposit", "first_trade", "follow_trade",
-  "agent_touch", "reply", "compliance_block", "handoff", "dormant", "reactivate", "consent_change", "ops_note", "profile_edit",
+  "agent_identify", "agent_touch", "reply", "compliance_block", "handoff", "dormant", "reactivate", "consent_change", "ops_note", "profile_edit",
 ] as const;
 
 export function consentSince(u: Customer, ch: "in_app" | "email" | "im") {

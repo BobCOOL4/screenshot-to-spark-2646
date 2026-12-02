@@ -3,8 +3,10 @@
 import { AGENT_ID, OWNERS, seedData, stageFields, DEMO_CLIENT, type DemoState } from "./mock/seed";
 import type {
   AgentKind, AgentTask, AuditLog, BillingParams, Channel, ComplianceRule, Conversation, Customer, Experiment,
-  ConsentChannel, Integration, LifecycleEvent, LifecycleStage, OpsRecord, Strategy, TagDef,
+  ConsentChannel, Integration, KnowledgeItem, KycBlocker, LifecycleEvent, LifecycleStage, OpsRecord, Strategy, TagDef, TemplateKind,
 } from "./mock/types";
+import { inferKycBlocker, kycBlockerOf, kycStrategyFor } from "./kyc";
+import { REJECT_TEXT, USER_REPLIES } from "./kyc-content";
 import { computeBilling } from "./billing";
 
 export const ACTOR = "Growth Lead (Demo)";
@@ -80,6 +82,22 @@ type Ev =
   | { type: "editMapping"; id: string; fieldMapping: Integration["fieldMapping"] }
   | { type: "syncIntegration"; id: string; ok: boolean }
   | { type: "setMasking"; id: string; masking: "on" | "off" }
+  // KYC agent
+  | { type: "kycIdentify"; customerIds: string[] }
+  | { type: "setKycBlocker"; customerId: string; blocker: KycBlocker }
+  | { type: "kycGuide"; customerIds: string[]; channel: Channel; template?: TemplateKind }
+  | { type: "kycSend"; conversationId: string; template: TemplateKind }
+  | { type: "kycUserReply"; conversationId: string; reply: keyof typeof USER_REPLIES }
+  | { type: "kycUserSubmit"; conversationId: string }
+  | { type: "kycUserDecline"; conversationId: string }
+  | { type: "kycHandoff"; customerId: string }
+  | { type: "closeConversation"; conversationId: string }
+  | { type: "pauseTasks"; taskIds: string[]; paused: boolean }
+  | { type: "deleteStrategy"; id: string }
+  | { type: "upsertKnowledge"; item: Pick<KnowledgeItem, "title" | "category" | "scenario" | "body" | "lang" | "status"> & { id?: string } }
+  | { type: "deleteKnowledge"; id: string }
+  | { type: "toggleKnowledge"; id: string }
+  | { type: "upsertTemplate"; id: TemplateKind; zh: string; en: string }
   // existing
   | { type: "resolveIssue"; id: string };
 
@@ -90,7 +108,10 @@ const MODULE = {
   user: "/customers", agent: "/decisions", conv: "/channels", strategy: "/kyc-agent", channel: "/channels",
   exp: "/experiments", rule: "/compliance", bill: "/billing", int: "/integrations", issue: "/",
 } as const;
+const KYC_ACTIONS = ["setKycBlocker", "pauseTasks", "deleteStrategy", "upsertKnowledge", "deleteKnowledge", "toggleKnowledge", "upsertTemplate"];
 const moduleOf = (t: Ev["type"]): string => {
+  if (t.startsWith("kyc") || KYC_ACTIONS.includes(t)) return "/kyc-agent";
+  if (t === "closeConversation") return MODULE.conv;
   if (["createUser", "updateUser", "setStage", "passKyc", "rejectKyc", "resubmitKyc", "deposit", "firstTrade", "goDormant", "reactivate",
     "submitKyc", "setConsent", "addTag", "removeTag", "upsertTagDef", "deleteTagDef", "assignOwner", "addOpsNote", "takeOver", "markHandled", "agentGuide"].includes(t)) return MODULE.user;
   if (t.includes("Agent") || t.endsWith("Task")) return MODULE.agent;
@@ -222,7 +243,14 @@ function step(c: Ctx, a: Ev) {
       return;
     }
     case "passKyc":
-      if (lifecycle(c, a.customerId, ["registered_no_kyc", "kyc_rejected"], "kyc_passed_no_deposit", "kyc_pass", () => ({ agentFollowUp: "done" }))) convertTasks(c, a.customerId, "kyc");
+      if (lifecycle(c, a.customerId, ["registered_no_kyc", "kyc_rejected"], "kyc_passed_no_deposit", "kyc_pass", () => ({ agentFollowUp: "done" }))) {
+        const log = c.log;
+        convertTasks(c, a.customerId, "kyc");
+        const tpl = takeTemplate(c, "complete");
+        c.s = { ...c.s, conversations: c.s.conversations.map((v) => (v.customerId === a.customerId && v.agentId === AGENT_ID.kyc && v.status !== "closed"
+          ? { ...v, status: "closed", updatedAt: c.at, messages: [...v.messages, { id: `${v.id}-m${v.messages.length + 1}`, from: "agent", text: tpl.zh, textEn: tpl.en, at: c.at, status: "delivered", source: "tpl:complete" }] } : v)) };
+        c.log = log;
+      }
       return;
     case "rejectKyc":
       lifecycle(c, a.customerId, ["registered_no_kyc"], "kyc_rejected", "kyc_reject", () => ({ kycRejectReason: a.reason ?? "blurry_document" }));
@@ -332,6 +360,7 @@ function step(c: Ctx, a: Ev) {
         ...u, agentFollowUp: u.agentFollowUp === "none" ? "none" : "done", tags: u.tags.filter((x) => x !== "needs_review"),
         ops: { status: "done", history: [...u.ops.history, ops(u.id, c.at, "handled", u.owner, "handled")] },
       }));
+      if (r) c.s = { ...c.s, tasks: c.s.tasks.map((t) => (t.customerId === a.customerId && t.status === "handoff" ? { ...t, status: "completed", result: t.result ?? "delivered", executedAt: c.at } : t)) };
       c.log = r ? { result: "success", customerId: a.customerId, before: r.before.ops.status, after: "done", detail: r.after.owner } : { result: "failed", customerId: a.customerId, detail: "already_done" };
       return;
     }
@@ -380,7 +409,8 @@ function step(c: Ctx, a: Ev) {
       const t: AgentTask = {
         id, customerId: u.id, agentId: ag.id, agent: a.agent, channel: a.channel,
         type: a.agent === "kyc" ? (u.stage === "kyc_rejected" ? "kyc_resubmit" : "kyc_guide") : a.agent === "deposit" ? "deposit_guide" : "reactivation",
-        triggerReason: `blocker_${u.blocker ?? "none"}`, userStage: u.stage, strategyId: `ST-${a.agent.toUpperCase()}-${u.blocker ?? "documents"}`,
+        triggerReason: a.agent === "kyc" ? `kyc_${kycBlockerOf(u, new Date(c.at))}` : `blocker_${u.blocker ?? "none"}`, userStage: u.stage,
+        strategyId: a.agent === "kyc" ? kycStrategyFor(u, new Date(c.at)) : `ST-${a.agent.toUpperCase()}-${u.blocker ?? "documents"}`,
         content: "Demo 引导内容", status: consentOk ? "queued" : "blocked", createdAt: c.at, handoff: false,
         ...(consentOk ? {} : { failReason: "consent_revoked" as const, result: "blocked" as const }),
         title: `${a.agent}:${u.blocker ?? "none"}`,
@@ -400,6 +430,7 @@ function step(c: Ctx, a: Ev) {
       return;
     }
     case "runTask": {
+      if (s.tasks.find((t) => t.id === a.taskId)?.paused) { c.log = { result: "failed", taskId: a.taskId, detail: "task_paused" }; return; }
       const r = patchTask(c, a.taskId, ["queued", "failed"], (t) => ({ ...t, status: "running" }));
       if (r) bumpAgent(c, r.after.agentId, "runs");
       return;
@@ -418,7 +449,7 @@ function step(c: Ctx, a: Ev) {
       const r = patchTask(c, a.taskId, ["queued", "running", "failed", "blocked"], (t) => ({ ...t, status: "handoff", handoff: true }));
       if (r) {
         bumpAgent(c, r.after.agentId, "handoffs");
-        patchCustomer(c, r.after.customerId, (u) => ({ ...u, agentFollowUp: "handoff", timeline: [...u.timeline, ev(u, c.at, "handoff")] }));
+        patchCustomer(c, r.after.customerId, (u) => ({ ...u, agentFollowUp: "handoff", ops: pendingOps(u, c.at), timeline: [...u.timeline, ev(u, c.at, "handoff")] }));
       }
       return;
     }
@@ -468,12 +499,13 @@ function step(c: Ctx, a: Ev) {
           bumpAgent(c, t.agentId, "handoffs");
         }
       }
-      if (n) patchCustomer(c, n.customerId, (u) => ({ ...u, agentFollowUp: "handoff", timeline: [...u.timeline, ev(u, c.at, "handoff")] }));
+      if (n) patchCustomer(c, n.customerId, (u) => ({ ...u, agentFollowUp: "handoff", ops: pendingOps(u, c.at), timeline: [...u.timeline, ev(u, c.at, "handoff")] }));
       return;
     }
 
     // ---------- strategies ----------
     case "upsertStrategy": {
+      if (blockContent(c, `${a.strategy.name} ${a.strategy.content ?? ""} ${a.strategy.action}`)) return;
       const exists = s.strategies.some((x) => x.id === a.strategy.id);
       const st = exists ? a.strategy : { ...a.strategy, id: a.strategy.id || nextId(c, "ST-", 4) };
       c.s = { ...c.s, strategies: exists ? c.s.strategies.map((x) => (x.id === st.id ? st : x)) : [st, ...c.s.strategies] };
@@ -492,6 +524,169 @@ function step(c: Ctx, a: Ev) {
       const id = nextId(c, "ST-", 4);
       c.s = { ...c.s, strategies: [{ ...st, id, name: `${st.name} (copy)`, enabled: false }, ...c.s.strategies] };
       c.log = { result: "success", detail: `${a.id} → ${id}` };
+      return;
+    }
+
+    case "deleteStrategy": {
+      const st = s.strategies.find((x) => x.id === a.id);
+      if (!st || st.preset) { c.log = { result: "failed", detail: `${a.id}: ${st ? "preset_protected" : "not_found"}` }; return; }
+      c.s = { ...s, strategies: s.strategies.filter((x) => x.id !== a.id) };
+      c.log = { result: "success", before: st.name, detail: a.id };
+      return;
+    }
+
+    // ---------- KYC agent ----------
+    case "kycIdentify": {
+      const ids = new Set(a.customerIds);
+      let n = 0;
+      const today = new Date(c.at);
+      c.s = { ...c.s, customers: c.s.customers.map((u) => {
+        if (!ids.has(u.id) || u.kycStatus === "passed" || u.kycIdentifiedAt) return u;
+        n++;
+        const b = u.kycBlocker ?? inferKycBlocker(u, today);
+        return { ...u, kycIdentifiedAt: c.at, kycBlocker: b, timeline: [...u.timeline, ev(u, c.at, "agent_identify", `kyc_${b}`)] };
+      }) };
+      c.log = { result: n ? "success" : "failed", ...(a.customerIds.length === 1 ? { customerId: a.customerIds[0] } : {}), after: `identified × ${n}`, detail: n ? "kyc_identify" : "nothing_to_identify" };
+      return;
+    }
+    case "setKycBlocker": {
+      const r = patchCustomer(c, a.customerId, (u) => (u.kycStatus === "passed" || u.kycBlocker === a.blocker ? null : {
+        ...u, kycBlocker: a.blocker, kycBlockerManual: true, kycIdentifiedAt: u.kycIdentifiedAt ?? c.at,
+        timeline: [...u.timeline, ev(u, c.at, "profile_edit", `kyc_blocker:${a.blocker}`)],
+      }));
+      c.log = r ? { result: "success", customerId: a.customerId, before: r.before.kycBlocker ?? inferKycBlocker(r.before, new Date(c.at)), after: a.blocker, detail: "manual_blocker_fix" }
+        : { result: "failed", customerId: a.customerId, detail: "blocker_unchanged" };
+      return;
+    }
+    case "kycGuide": {
+      const res = a.customerIds.map((id) => guideKyc(c, id, a.channel, a.template));
+      const ok = res.filter((r) => r.result === "success").length;
+      const blocked = res.filter((r) => r.result === "blocked").length;
+      if (a.customerIds.length === 1) { c.log = res[0] ?? { result: "failed", detail: "empty" }; return; }
+      c.log = { result: ok ? "success" : blocked ? "blocked" : "failed", after: `ok ${ok} · blocked ${blocked} · skipped ${res.length - ok - blocked}`, detail: `kyc · ${a.channel}` };
+      return;
+    }
+    case "kycSend": {
+      const v = s.conversations.find((x) => x.id === a.conversationId);
+      const u = v && s.customers.find((x) => x.id === v.customerId);
+      if (!v || !u || v.status === "closed") { c.log = { result: "failed", detail: "conversation_closed" }; return; }
+      const tpl = takeTemplate(c, a.template);
+      const fill = (t: string, lang: "zh" | "en") => t.replace("{reason}", REJECT_TEXT[u.kycRejectReason ?? "blurry_document"]?.[lang] ?? "");
+      const text = fill(tpl.zh, "zh"); const textEn = fill(tpl.en, "en");
+      if (blockContent(c, text, u.id)) return;
+      const msg = (x: Conversation, status: "delivered" | "blocked") => ({ id: `${x.id}-m${x.messages.length + 1}`, from: x.status === "handoff" ? "human" as const : "agent" as const, text, textEn, at: c.at, status, source: `tpl:${a.template}` });
+      if (!consentOk(u, v.channel)) {
+        const ruleId = v.channel === "email" ? "R-CONSENT-EMAIL" : "R-CONSENT-IM";
+        c.s = { ...c.s, conversations: c.s.conversations.map((x) => (x.id === v.id ? { ...x, updatedAt: c.at, messages: [...x.messages, msg(x, "blocked")] } : x)),
+          tasks: c.s.tasks.map((t) => (t.id === v.taskId && ["queued", "running"].includes(t.status) ? { ...t, status: "blocked", result: "blocked", failReason: "consent_revoked" } : t)),
+          rules: c.s.rules.map((r) => (r.id === ruleId ? { ...r, hits: r.hits + 1 } : r)),
+          blocks: [{ id: nextId(c, "B", 4), ruleId, ...(v.taskId ? { taskId: v.taskId } : {}), customerId: u.id, excerpt: `[${v.channel}] ${text}`, at: c.at, review: "none" }, ...c.s.blocks] };
+        patchCustomer(c, u.id, (x) => ({ ...x, timeline: [...x.timeline, { ...ev(x, c.at, "compliance_block", ruleId), ...(v.taskId ? { taskId: v.taskId } : {}) }] }));
+        c.log = { result: "blocked", customerId: u.id, ...(v.taskId ? { taskId: v.taskId } : {}), detail: `${ruleId}: consent_revoked` };
+        return;
+      }
+      c.s = { ...c.s, conversations: c.s.conversations.map((x) => (x.id === v.id ? { ...x, status: x.status === "handoff" ? "handoff" : "waiting_user", updatedAt: c.at, messages: [...x.messages, msg(x, "delivered")] } : x)),
+        tasks: c.s.tasks.map((t) => (t.id === v.taskId && ["queued", "running"].includes(t.status) ? { ...t, status: "completed", result: "delivered", executedAt: c.at, content: text } : t)) };
+      bumpChannel(c, v.channel, true);
+      patchCustomer(c, u.id, (x) => ({ ...x, agentFollowUp: x.agentFollowUp === "handoff" ? "handoff" : "following", timeline: [...x.timeline, { ...ev(x, c.at, "agent_touch", v.channel), ...(v.taskId ? { taskId: v.taskId } : {}) }] }));
+      c.log = { result: "success", customerId: u.id, ...(v.taskId ? { taskId: v.taskId } : {}), after: "delivered", detail: `tpl:${a.template} · ${v.id}` };
+      return;
+    }
+    case "kycUserReply": {
+      const r = USER_REPLIES[a.reply];
+      const level: Conversation["intentLevel"] = a.reply === "later" ? "low" : a.reply === "ask" ? "medium" : "high";
+      const n = patchConv(c, a.conversationId, (v) => (v.status === "closed" ? v : {
+        ...v, status: v.status === "handoff" ? "handoff" : "open", intentLevel: level, intent: a.reply === "ask" ? "ask_documents" : a.reply === "later" ? "not_interested" : v.intent ?? "ask_documents",
+        needsHandoff: v.needsHandoff || a.reply === "human",
+        messages: [...v.messages.map((m) => (m.from !== "user" && m.status === "delivered" ? { ...m, status: "read" as const } : m)), { id: `${v.id}-m${v.messages.length + 1}`, from: "user", text: r.zh, textEn: r.en, at: c.at }],
+      }));
+      if (!n || n.status === "closed") { c.log = { result: "failed", detail: "conversation_closed" }; return; }
+      patchCustomer(c, n.customerId, (u) => ({ ...u, lastLoginAt: c.at, timeline: [...u.timeline, { ...ev(u, c.at, "reply", n.channel), ...(n.taskId ? { taskId: n.taskId } : {}) }] }));
+      c.log = { result: "success", customerId: n.customerId, ...(n.taskId ? { taskId: n.taskId } : {}), after: level, detail: a.reply };
+      return;
+    }
+    case "kycUserSubmit": {
+      const v = s.conversations.find((x) => x.id === a.conversationId);
+      const u = v && s.customers.find((x) => x.id === v.customerId);
+      if (!v || !u || v.status === "closed") { c.log = { result: "failed", detail: "conversation_closed" }; return; }
+      step(c, u.stage === "kyc_rejected" ? { type: "resubmitKyc", customerId: u.id } : { type: "submitKyc", customerId: u.id });
+      if (c.log?.result !== "success") return;
+      const log = c.log;
+      patchConv(c, v.id, (x) => ({ ...x, status: x.status === "handoff" ? "handoff" : "open", intentLevel: "high",
+        messages: [...x.messages, { id: `${x.id}-m${x.messages.length + 1}`, from: "user", text: USER_REPLIES.submit.zh, textEn: USER_REPLIES.submit.en, at: c.at, source: "kyc_submit" }] }));
+      c.log = { ...log, detail: `${log.detail} · ${v.id}` };
+      return;
+    }
+    case "kycUserDecline": {
+      const n = patchConv(c, a.conversationId, (v) => (v.status === "closed" ? v : { ...v, status: "open", intent: "not_interested", intentLevel: "low",
+        messages: [...v.messages, { id: `${v.id}-m${v.messages.length + 1}`, from: "user", text: USER_REPLIES.decline.zh, textEn: USER_REPLIES.decline.en, at: c.at }] }));
+      if (!n || n.status === "closed") { c.log = { result: "failed", detail: "conversation_closed" }; return; }
+      c.s = { ...c.s, tasks: c.s.tasks.map((t) => (t.id === n.taskId && t.status === "completed" && t.result === "delivered" ? { ...t, result: "no_response" } : t)) };
+      patchCustomer(c, n.customerId, (u) => ({ ...u, timeline: [...u.timeline, { ...ev(u, c.at, "reply", "decline"), ...(n.taskId ? { taskId: n.taskId } : {}) }] }));
+      c.log = { result: "success", customerId: n.customerId, after: "not_interested", detail: n.id };
+      return;
+    }
+    case "kycHandoff": {
+      const u = s.customers.find((x) => x.id === a.customerId);
+      if (!u || u.kycStatus === "passed" || u.ops.status === "taken") { c.log = { result: "failed", customerId: a.customerId, detail: "handoff_not_allowed" }; return; }
+      const id = nextId(c, "T");
+      const t: AgentTask = { id, customerId: u.id, agentId: AGENT_ID.kyc, agent: "kyc", type: u.stage === "kyc_rejected" ? "kyc_resubmit" : "kyc_guide",
+        triggerReason: "high_intent_handoff", userStage: u.stage, strategyId: "ST-KYC-E", channel: "in_app", content: "人工协助（Demo）", status: "handoff",
+        createdAt: c.at, handoff: true, title: "kyc:handoff" };
+      c.s = { ...c.s, tasks: [t, ...c.s.tasks.map((x) => (x.customerId === u.id && x.agent === "kyc" && ["queued", "running"].includes(x.status) ? { ...x, status: "handoff" as const, handoff: true } : x))],
+        conversations: c.s.conversations.map((v) => (v.customerId === u.id && v.agentId === AGENT_ID.kyc && v.status !== "closed" ? { ...v, status: "handoff", needsHandoff: true, updatedAt: c.at } : v)) };
+      bumpAgent(c, AGENT_ID.kyc, "handoffs");
+      patchCustomer(c, u.id, (x) => ({ ...x, agentFollowUp: "handoff", ops: pendingOps(x, c.at), kycIdentifiedAt: x.kycIdentifiedAt ?? c.at,
+        tags: x.tags.includes("kyc_high_intent") ? x.tags : [...x.tags, "kyc_high_intent"], timeline: [...x.timeline, { ...ev(x, c.at, "handoff", "high_intent"), taskId: id }] }));
+      c.log = { result: "success", customerId: u.id, taskId: id, before: u.ops.status, after: "pending", detail: "high_intent_handoff" };
+      return;
+    }
+    case "closeConversation": {
+      const n = patchConv(c, a.conversationId, (v) => ({ ...v, status: "closed", needsHandoff: false }));
+      if (!n) return;
+      c.s = { ...c.s, tasks: c.s.tasks.map((t) => (t.id === n.taskId && ["queued", "running"].includes(t.status) ? { ...t, status: "completed", result: "no_response", executedAt: c.at } : t)) };
+      patchCustomer(c, n.customerId, (u) => ({ ...u, timeline: [...u.timeline, ev(u, c.at, "ops_note", `close ${n.id}`)] }));
+      return;
+    }
+    case "pauseTasks": {
+      const ids = new Set(a.taskIds);
+      let n = 0;
+      c.s = { ...c.s, tasks: c.s.tasks.map((t) => {
+        if (!ids.has(t.id) || !!t.paused === a.paused || !["queued", "running"].includes(t.status)) return t;
+        n++; return a.paused ? { ...t, paused: true } : (({ paused: _p, ...rest }) => rest)(t);
+      }) };
+      c.log = { result: n ? "success" : "failed", ...(a.taskIds.length === 1 ? { taskId: a.taskIds[0] } : {}), after: `${a.paused ? "paused" : "resumed"} × ${n}`, detail: n ? "pause" : "no_open_tasks" };
+      return;
+    }
+    case "upsertKnowledge": {
+      if (!a.item.title.trim() || !a.item.body.trim()) { c.log = { result: "failed", detail: "empty_fields" }; return; }
+      if (blockContent(c, `${a.item.title} ${a.item.body}`)) return;
+      const ex = a.item.id ? s.knowledge.find((x) => x.id === a.item.id) : undefined;
+      const k: KnowledgeItem = ex ? { ...ex, ...a.item, id: ex.id, updatedAt: c.at } : { ...a.item, id: nextId(c, "KB-", 4), uses: 0, updatedAt: c.at, preset: false };
+      c.s = { ...c.s, knowledge: ex ? c.s.knowledge.map((x) => (x.id === k.id ? k : x)) : [k, ...c.s.knowledge] };
+      c.log = { result: "success", after: ex ? "updated" : "created", detail: `${k.id} ${k.title}` };
+      return;
+    }
+    case "deleteKnowledge": {
+      const k = s.knowledge.find((x) => x.id === a.id);
+      if (!k || k.preset) { c.log = { result: "failed", detail: `${a.id}: ${k ? "preset_protected" : "not_found"}` }; return; }
+      c.s = { ...s, knowledge: s.knowledge.filter((x) => x.id !== a.id) };
+      c.log = { result: "success", before: k.title, detail: a.id };
+      return;
+    }
+    case "toggleKnowledge": {
+      const k = s.knowledge.find((x) => x.id === a.id);
+      if (!k) { c.log = { result: "failed", detail: "not_found" }; return; }
+      const status = k.status === "enabled" ? "disabled" : "enabled";
+      c.s = { ...s, knowledge: s.knowledge.map((x) => (x.id === a.id ? { ...x, status, updatedAt: c.at } : x)) };
+      c.log = { result: "success", before: k.status, after: status, detail: a.id };
+      return;
+    }
+    case "upsertTemplate": {
+      if (!a.zh.trim() || !a.en.trim()) { c.log = { result: "failed", detail: "empty_fields" }; return; }
+      if (blockContent(c, `${a.zh} ${a.en}`)) return;
+      c.s = { ...s, templates: s.templates.map((x) => (x.id === a.id ? { ...x, zh: a.zh, en: a.en, updatedAt: c.at } : x)) };
+      c.log = { result: "success", after: "updated", detail: a.id };
       return;
     }
 
@@ -675,6 +870,77 @@ const GUIDE: Record<string, string> = {
   deposit: "完成首次入金后即可开始交易，这里是入金步骤说明（Demo）",
   reactivation: "好久不见，您的账户一切安全，欢迎回来看看最新功能（Demo）",
 };
+
+/** Run content rules; on a hit, record the block, bump rule hits and set a blocked log. */
+function blockContent(c: Ctx, text: string, customerId?: string) {
+  const hit = checkContent(c.s.rules, text);
+  if (!hit.length) return false;
+  c.s = { ...c.s, rules: c.s.rules.map((r) => (hit.some((h) => h.id === r.id) ? { ...r, hits: r.hits + 1 } : r)),
+    blocks: [{ id: nextId(c, "B", 4), ruleId: hit[0]!.id, ...(customerId ? { customerId } : {}), excerpt: text.trim().slice(0, 120), at: c.at, review: "pending" }, ...c.s.blocks] };
+  c.log = { result: "blocked", ...(customerId ? { customerId } : {}), detail: `${hit[0]!.id}: content` };
+  return true;
+}
+
+const consentOk = (u: Customer, ch: Channel) => (ch === "in_app" || ch === "sms" ? true : u.consent[ch]);
+
+function takeTemplate(c: Ctx, id: TemplateKind) {
+  const t = c.s.templates.find((x) => x.id === id) ?? { id, zh: GUIDE["kyc"]!, en: GUIDE["kyc"]!, uses: 0, updatedAt: c.at };
+  c.s = { ...c.s, templates: c.s.templates.map((x) => (x.id === id ? { ...x, uses: x.uses + 1 } : x)) };
+  return t;
+}
+
+function pendingOps(u: Customer, at: string): Customer["ops"] {
+  return u.ops.status === "taken" || u.ops.status === "pending" ? u.ops : { status: "pending", history: [...u.ops.history, ops(u.id, at, "pending", u.owner, "agent_handoff")] };
+}
+
+const DEFAULT_TPL: Record<KycBlocker, TemplateKind> = { materials: "materials", address: "address", rejected: "reject", process: "interrupt", trust: "first_guide", stalled: "interrupt" };
+
+/** One KYC guide: pick strategy, check limits and consent, create the task and send (or block) the message. */
+function guideKyc(c: Ctx, customerId: string, channel: Channel, template?: TemplateKind): NonNullable<Ctx["log"]> {
+  const u = c.s.customers.find((x) => x.id === customerId);
+  if (!u || u.kycStatus === "passed") return { result: "failed", customerId, detail: "kyc_already_passed" };
+  if (u.ops.status === "taken") return { result: "failed", customerId, detail: "human_owned" };
+  const today = new Date(c.at);
+  const stId = kycStrategyFor(u, today);
+  const st = c.s.strategies.find((x) => x.id === stId);
+  if (st && !st.enabled) return { result: "failed", customerId, detail: `${stId}: strategy_disabled` };
+  const touches = c.s.tasks.filter((t) => t.customerId === u.id && t.agent === "kyc" && t.strategyId === stId && t.status !== "cancelled" && t.status !== "blocked").length;
+  if (st?.maxTouches && touches >= st.maxTouches) {
+    c.s = { ...c.s, rules: c.s.rules.map((r) => (r.id === "R-FREQ-72H" ? { ...r, hits: r.hits + 1 } : r)) };
+    return { result: "blocked", customerId, detail: `${stId}: max_touches ${st.maxTouches}` };
+  }
+  // identify first so the task carries the blocker
+  if (!u.kycIdentifiedAt || !u.kycBlocker) {
+    const b = u.kycBlocker ?? inferKycBlocker(u, today);
+    patchCustomer(c, u.id, (x) => ({ ...x, kycIdentifiedAt: x.kycIdentifiedAt ?? c.at, kycBlocker: b, timeline: [...x.timeline, ev(x, c.at, "agent_identify", `kyc_${b}`)] }));
+  }
+  const cur = c.s.customers.find((x) => x.id === customerId)!;
+  step(c, { type: "createTask", customerId, agent: "kyc", channel });
+  const log = c.log;
+  if (!log?.taskId) return log ?? { result: "failed", customerId, detail: "task_not_created" };
+  const taskId = log.taskId;
+  const tid = template ?? DEFAULT_TPL[kycBlockerOf(cur, today)];
+  const tpl = takeTemplate(c, tid);
+  const fill = (t: string, lang: "zh" | "en") => t.replace("{reason}", REJECT_TEXT[cur.kycRejectReason ?? "blurry_document"]?.[lang] ?? "");
+  const blocked = log.result === "blocked";
+  const text = fill(tpl.zh, "zh");
+  if (!blocked) {
+    c.s = { ...c.s, tasks: c.s.tasks.map((t) => (t.id === taskId ? { ...t, status: "completed", result: "delivered", executedAt: c.at, content: text } : t)) };
+    bumpAgent(c, AGENT_ID.kyc, "runs"); bumpAgent(c, AGENT_ID.kyc, "successes"); bumpChannel(c, channel, true);
+  } else {
+    c.s = { ...c.s, tasks: c.s.tasks.map((t) => (t.id === taskId ? { ...t, content: text } : t)) };
+  }
+  const msg = (v: Conversation) => ({ id: `${v.id}-m${v.messages.length + 1}`, from: "agent" as const, text, textEn: fill(tpl.en, "en"), at: c.at, status: blocked ? "blocked" as const : "delivered" as const, source: `tpl:${tid}` });
+  const conv = c.s.conversations.find((v) => v.customerId === u.id && v.agentId === AGENT_ID.kyc && v.channel === channel && v.status !== "closed");
+  if (conv) {
+    c.s = { ...c.s, conversations: c.s.conversations.map((v) => (v.id === conv.id ? { ...v, taskId, status: blocked ? v.status : "waiting_user", messages: [...v.messages, msg(v)], updatedAt: c.at } : v)) };
+  } else {
+    const id = nextId(c, "CV", 4);
+    const v: Conversation = { id, customerId: u.id, agentId: AGENT_ID.kyc, taskId, channel, messages: [], intentLevel: "unknown", status: blocked ? "open" : "waiting_user", needsHandoff: false, startedAt: c.at, updatedAt: c.at };
+    c.s = { ...c.s, conversations: [{ ...v, messages: [msg(v)] }, ...c.s.conversations] };
+  }
+  return { ...log, after: blocked ? "blocked" : "delivered", detail: `${stId} · ${channel} · tpl:${tid}` };
+}
 
 function ops(uid: string, at: string, kind: OpsRecord["kind"], owner: string, text: string): OpsRecord {
   return { id: `${uid}-ops-${kind}-${at}`, at, kind, owner, text };
