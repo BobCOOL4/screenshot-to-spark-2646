@@ -64,6 +64,7 @@ function Body({ u }: { u: Customer }) {
         <SheetTitle className="flex flex-wrap items-center gap-2">
           {u.maskedName} <span className="font-mono text-sm font-normal text-muted-foreground">{u.id}</span>
           <StatusTag value={u.stage} />
+          <StatusTag value={u.kycStatus} label={`KYC · ${tr(`e.${u.kycStatus}`)}`} />
           <StatusTag value={tier} label={`${tr("uc.d.tier")} · ${tr(`e.${tier}`)}`} />
           <StatusTag value={pri} tone={pri === "P1" ? "danger" : pri === "P2" ? "warning" : "neutral"} />
           <SimMark />

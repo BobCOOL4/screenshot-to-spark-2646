@@ -40,3 +40,6 @@ use the editor.
 - Store state carries a schema version; bump SCHEMA_VERSION (seed.ts) and the storage key when the shape changes so stale localStorage is ignored.
 - Modules dispatch through useSimulate (components/common) for unified success/failed/blocked toasts; shared UI (DataTable, DetailDrawer, FormDialog, ConfirmDialog, StatusTag, SimMark, pickers, Records) lives in src/components/common.
 - Enum labels use tr(`e.<value>`) / tr(`act.<action>`) from src/lib/i18n-dict-p2.ts; unknown keys fall back to the raw value.
+- User-center views (lifecycle buckets, auto tags, value tier, priority, ops buckets) are derived in src/lib/customers.ts, never stored — keeps them consistent after every event.
+- Auto tags (TagDef.auto) are computed from data and cannot be attached, removed or deleted by hand; only manual tags live in Customer.tags.
+- Phase 3+ UI strings go in src/lib/i18n-dict-p3.ts and are read with tr(key).

@@ -61,7 +61,7 @@ export function OpsPanel({ onOpen }: { onOpen: (id: string) => void }) {
             <ul className="divide-y">
               {history.map((h) => (
                 <li key={h.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-1.5 text-sm">
-                  <span className="min-w-0 truncate"><StatusTag value={h.kind} label={tr(`uc.ops.k.${h.kind}`)} tone="info" /> <span className="ml-1">{h.name}</span> <span className="text-muted-foreground">· {h.owner} · {h.text}</span></span>
+                  <span className="min-w-0 truncate"><StatusTag value={h.kind} label={tr(`uc.ops.k.${h.kind}`)} tone="info" /> <span className="ml-1">{h.name}</span> <span className="text-muted-foreground">· {h.owner}{["manual_takeover", "handled", "high_value"].includes(h.text) ? "" : ` · ${h.text}`}</span></span>
                   <span className="flex items-center gap-2 text-xs text-muted-foreground">{fmtTime(h.at)}<Button size="sm" variant="ghost" className="h-6" onClick={() => onOpen(h.uid)}>{tr("uc.ops.open")}</Button></span>
                 </li>
               ))}
