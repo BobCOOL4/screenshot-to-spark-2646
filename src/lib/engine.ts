@@ -1,9 +1,9 @@
 // Unified business event engine. Every simulated operation goes through applyAction,
 // which updates all related entities and appends an audit log entry.
-import { AGENT_ID, seedData, stageFields, DEMO_CLIENT, type DemoState } from "./mock/seed";
+import { AGENT_ID, OWNERS, seedData, stageFields, DEMO_CLIENT, type DemoState } from "./mock/seed";
 import type {
   AgentKind, AgentTask, AuditLog, BillingParams, Channel, ComplianceRule, Conversation, Customer, Experiment,
-  Integration, LifecycleEvent, LifecycleStage, Strategy,
+  ConsentChannel, Integration, LifecycleEvent, LifecycleStage, OpsRecord, Strategy, TagDef,
 } from "./mock/types";
 import { computeBilling } from "./billing";
 
@@ -21,6 +21,17 @@ type Ev =
   | { type: "firstTrade"; customerId: string }
   | { type: "goDormant"; customerId: string }
   | { type: "reactivate"; customerId: string }
+  | { type: "submitKyc"; customerId: string }
+  | { type: "setConsent"; customerId: string; channel: ConsentChannel; granted: boolean }
+  | { type: "addTag"; customerIds: string[]; tagId: string }
+  | { type: "removeTag"; customerIds: string[]; tagId: string }
+  | { type: "upsertTagDef"; tag: Pick<TagDef, "zh" | "en" | "color"> & { id?: string } }
+  | { type: "deleteTagDef"; id: string }
+  | { type: "assignOwner"; customerIds: string[]; owner: string }
+  | { type: "addOpsNote"; customerId: string; text: string }
+  | { type: "takeOver"; customerId: string }
+  | { type: "markHandled"; customerId: string }
+  | { type: "agentGuide"; customerId: string; channel: Channel }
   // agent / task
   | { type: "setAgentStatus"; agentId: string; status: "running" | "paused" }
   | { type: "updateAgentConfig"; agentId: string; config: Partial<DemoState["agents"][number]["config"]> }
@@ -80,7 +91,8 @@ const MODULE = {
   exp: "/experiments", rule: "/compliance", bill: "/billing", int: "/integrations", issue: "/",
 } as const;
 const moduleOf = (t: Ev["type"]): string => {
-  if (["createUser", "updateUser", "setStage", "passKyc", "rejectKyc", "resubmitKyc", "deposit", "firstTrade", "goDormant", "reactivate"].includes(t)) return MODULE.user;
+  if (["createUser", "updateUser", "setStage", "passKyc", "rejectKyc", "resubmitKyc", "deposit", "firstTrade", "goDormant", "reactivate",
+    "submitKyc", "setConsent", "addTag", "removeTag", "upsertTagDef", "deleteTagDef", "assignOwner", "addOpsNote", "takeOver", "markHandled", "agentGuide"].includes(t)) return MODULE.user;
   if (t.includes("Agent") || t.endsWith("Task")) return MODULE.agent;
   if (t.includes("Strategy")) return MODULE.strategy;
   if (["createConversation", "agentMessage", "userReply", "userIntent", "detectBlocker", "conversationHandoff"].includes(t)) return MODULE.conv;
@@ -190,7 +202,9 @@ function step(c: Ctx, a: Ev) {
         id, maskedName: a.nickname?.trim() || `N***${id.slice(-2)}`, maskedEmail: `n***@demo.mail`, region: a.region, registeredAt: c.at,
         level: "VIP0", stage: "registered_no_kyc", ...(() => { const f = stageFields("registered_no_kyc"); return { kycStatus: f.kycStatus, depositStatus: f.depositStatus, firstDepositDone: false, firstTradeDone: false }; })(),
         lastLoginAt: c.at, tradeCount: 0, tradeSymbols: [], holdings: [], experimentGroup: s.customers.length % 5 === 0 ? "control" : "treatment",
-        imAuthorized: false, consent: { in_app: true, email: true, im: false }, tags: ["new"], agentFollowUp: "none", owner: "Ops-Amy",
+        imAuthorized: false, consent: { in_app: true, email: true, im: false },
+        consentLog: [{ channel: "in_app", granted: true, at: c.at }, { channel: "email", granted: true, at: c.at }],
+        tags: [], ops: { status: "none", history: [] }, agentFollowUp: "none", owner: OWNERS[s.customers.length % OWNERS.length] ?? "Ops-Amy",
         kycCohort: true, timeline: [{ id: `${id}-e0`, at: c.at, type: "register", note: "register" }],
       };
       c.s = { ...c.s, customers: [u, ...c.s.customers] };
@@ -225,11 +239,124 @@ function step(c: Ctx, a: Ev) {
       lifecycle(c, a.customerId, ["deposited_no_trade"], "active", "trade", (u) => ({ tradeCount: u.tradeCount + 1, lastTradeAt: c.at, tradeSymbols: u.tradeSymbols.length ? u.tradeSymbols : ["BTC/USDT"] }));
       return;
     case "goDormant":
-      lifecycle(c, a.customerId, ["active", "deposited_no_trade"], "dormant", "dormant", (u) => ({ tags: [...new Set([...u.tags, "dormant"])] }));
+      lifecycle(c, a.customerId, ["active", "deposited_no_trade"], "dormant", "dormant");
       return;
     case "reactivate":
-      if (lifecycle(c, a.customerId, ["dormant"], "active", "reactivate", (u) => ({ lastLoginAt: c.at, tags: u.tags.filter((x) => x !== "dormant") }))) convertTasks(c, a.customerId, "reactivation");
+      if (lifecycle(c, a.customerId, ["dormant"], "active", "reactivate", () => ({ lastLoginAt: c.at }))) convertTasks(c, a.customerId, "reactivation");
       return;
+
+    case "submitKyc": {
+      const r = patchCustomer(c, a.customerId, (u) => (u.stage === "registered_no_kyc" && u.kycStatus === "not_submitted" ? {
+        ...u, kycStatus: "pending_review",
+        timeline: [...u.timeline, ...(u.timeline.some((e) => e.type === "kyc_enter") ? [] : [ev(u, c.at, "kyc_enter")]), { ...ev(u, c.at, "kyc_submit"), id: `${u.id}-kyc_submit-${c.at}-x` }],
+      } : null));
+      c.log = r ? { result: "success", customerId: a.customerId, before: "not_submitted", after: "pending_review", detail: "kyc_submit" } : { result: "failed", customerId: a.customerId, detail: "invalid_from_stage" };
+      return;
+    }
+    case "setConsent": {
+      const r = patchCustomer(c, a.customerId, (u) => (u.consent[a.channel] === a.granted || a.channel === "in_app" ? null : {
+        ...u, consent: { ...u.consent, [a.channel]: a.granted }, ...(a.channel === "im" ? { imAuthorized: a.granted } : {}),
+        consentLog: [...u.consentLog, { channel: a.channel, granted: a.granted, at: c.at }],
+        timeline: [...u.timeline, ev(u, c.at, "consent_change", `${a.channel}:${a.granted ? "on" : "off"}`)],
+      }));
+      c.log = r ? { result: "success", customerId: a.customerId, before: `${a.channel}:${!a.granted}`, after: `${a.channel}:${a.granted}`, detail: a.granted ? "grant" : "revoke" }
+        : { result: "failed", customerId: a.customerId, detail: "consent_unchanged" };
+      return;
+    }
+    case "addTag":
+    case "removeTag": {
+      const def = s.tagDefs.find((x) => x.id === a.tagId);
+      if (!def || def.auto) { c.log = { result: "failed", detail: `${a.tagId}: ${def ? "auto_tag" : "not_found"}` }; return; }
+      const ids = new Set(a.customerIds);
+      let n = 0;
+      c.s = { ...c.s, customers: c.s.customers.map((u) => {
+        if (!ids.has(u.id)) return u;
+        const has = u.tags.includes(a.tagId);
+        if (a.type === "addTag" ? has : !has) return u;
+        n++;
+        return { ...u, tags: a.type === "addTag" ? [...u.tags, a.tagId] : u.tags.filter((x) => x !== a.tagId) };
+      }) };
+      c.log = { result: n ? "success" : "failed", ...(a.customerIds.length === 1 ? { customerId: a.customerIds[0] } : {}), after: `${a.tagId} × ${n}`, detail: def.zh };
+      return;
+    }
+    case "upsertTagDef": {
+      const exists = a.tag.id ? s.tagDefs.find((x) => x.id === a.tag.id) : undefined;
+      if (!a.tag.zh.trim()) { c.log = { result: "failed", detail: "empty_name" }; return; }
+      const tag: TagDef = exists ? { ...exists, zh: a.tag.zh, en: a.tag.en || a.tag.zh, color: a.tag.color } : { id: nextId(c, "TAG-", 3), zh: a.tag.zh, en: a.tag.en || a.tag.zh, color: a.tag.color, auto: false, preset: false };
+      c.s = { ...c.s, tagDefs: exists ? c.s.tagDefs.map((x) => (x.id === tag.id ? tag : x)) : [...c.s.tagDefs, tag] };
+      c.log = { result: "success", ...(exists ? { before: exists.zh } : {}), after: tag.zh, detail: `${tag.id} ${exists ? "updated" : "created"}` };
+      return;
+    }
+    case "deleteTagDef": {
+      const def = s.tagDefs.find((x) => x.id === a.id);
+      if (!def || def.auto) { c.log = { result: "failed", detail: `${a.id}: ${def ? "auto_tag" : "not_found"}` }; return; }
+      const n = s.customers.filter((u) => u.tags.includes(a.id)).length;
+      c.s = { ...s, tagDefs: s.tagDefs.filter((x) => x.id !== a.id), customers: s.customers.map((u) => (u.tags.includes(a.id) ? { ...u, tags: u.tags.filter((x) => x !== a.id) } : u)) };
+      c.log = { result: "success", before: def.zh, detail: `${a.id} · ${n} users untagged` };
+      return;
+    }
+    case "assignOwner": {
+      const ids = new Set(a.customerIds);
+      let before = "";
+      c.s = { ...s, customers: s.customers.map((u) => {
+        if (!ids.has(u.id) || u.owner === a.owner) return u;
+        before = u.owner;
+        return { ...u, owner: a.owner, ops: { ...u.ops, history: [...u.ops.history, ops(u.id, c.at, "assign", a.owner, `${u.owner} → ${a.owner}`)] } };
+      }) };
+      c.log = { result: "success", ...(a.customerIds.length === 1 ? { customerId: a.customerIds[0], before } : {}), after: a.owner, detail: `${a.customerIds.length} users` };
+      return;
+    }
+    case "addOpsNote": {
+      if (!a.text.trim()) { c.log = { result: "failed", customerId: a.customerId, detail: "empty_note" }; return; }
+      const r = patchCustomer(c, a.customerId, (u) => ({ ...u, ops: { ...u.ops, history: [...u.ops.history, ops(u.id, c.at, "note", u.owner, a.text.trim())] },
+        timeline: [...u.timeline, ev(u, c.at, "ops_note", a.text.trim())] }));
+      c.log = r ? { result: "success", customerId: a.customerId, detail: a.text.trim() } : { result: "failed", detail: "not_found" };
+      return;
+    }
+    case "takeOver": {
+      const r = patchCustomer(c, a.customerId, (u) => (u.ops.status === "taken" ? null : {
+        ...u, agentFollowUp: "handoff", ops: { status: "taken", history: [...u.ops.history, ops(u.id, c.at, "take_over", u.owner, "manual_takeover")] },
+        timeline: [...u.timeline, ev(u, c.at, "handoff", u.owner)],
+      }));
+      if (!r) { c.log = { result: "failed", customerId: a.customerId, detail: "already_taken" }; return; }
+      let n = 0;
+      c.s = { ...c.s, tasks: c.s.tasks.map((t) => {
+        if (t.customerId !== a.customerId || !["queued", "running", "failed", "blocked"].includes(t.status)) return t;
+        n++; return { ...t, status: "handoff", handoff: true };
+      }), conversations: c.s.conversations.map((v) => (v.customerId === a.customerId && v.status !== "closed" ? { ...v, status: "handoff", needsHandoff: true } : v)) };
+      c.log = { result: "success", customerId: a.customerId, before: r.before.ops.status, after: "taken", detail: `${r.after.owner} · ${n} tasks` };
+      return;
+    }
+    case "markHandled": {
+      const r = patchCustomer(c, a.customerId, (u) => (u.ops.status === "done" ? null : {
+        ...u, agentFollowUp: u.agentFollowUp === "none" ? "none" : "done", tags: u.tags.filter((x) => x !== "needs_review"),
+        ops: { status: "done", history: [...u.ops.history, ops(u.id, c.at, "handled", u.owner, "handled")] },
+      }));
+      c.log = r ? { result: "success", customerId: a.customerId, before: r.before.ops.status, after: "done", detail: r.after.owner } : { result: "failed", customerId: a.customerId, detail: "already_done" };
+      return;
+    }
+    case "agentGuide": {
+      const u = s.customers.find((x) => x.id === a.customerId);
+      if (!u) { c.log = { result: "failed", detail: "not_found" }; return; }
+      const agent: AgentKind = u.stage === "dormant" ? "reactivation" : u.stage === "kyc_passed_no_deposit" || u.stage === "deposited_no_trade" ? "deposit" : "kyc";
+      step(c, { type: "createTask", customerId: u.id, agent, channel: a.channel });
+      if (c.log?.result !== "success" || !c.log.taskId) return;
+      const taskId = c.log.taskId;
+      const text = GUIDE[u.stage === "kyc_rejected" ? (u.kycRejectReason ?? "blurry_document") : agent] ?? GUIDE["kyc"]!;
+      c.s = { ...c.s, tasks: c.s.tasks.map((t) => (t.id === taskId ? { ...t, status: "completed", result: "delivered", executedAt: c.at, content: text } : t)) };
+      bumpAgent(c, AGENT_ID[agent], "runs"); bumpAgent(c, AGENT_ID[agent], "successes"); bumpChannel(c, a.channel, true);
+      const conv = c.s.conversations.find((v) => v.customerId === u.id && v.channel === a.channel && v.status !== "closed");
+      const msg = (v: Conversation) => ({ id: `${v.id}-m${v.messages.length + 1}`, from: "agent" as const, text, at: c.at });
+      if (conv) {
+        c.s = { ...c.s, conversations: c.s.conversations.map((v) => (v.id === conv.id ? { ...v, taskId, status: "waiting_user", messages: [...v.messages, msg(v)], updatedAt: c.at } : v)) };
+      } else {
+        const id = nextId(c, "CV", 4);
+        const v: Conversation = { id, customerId: u.id, agentId: AGENT_ID[agent], taskId, channel: a.channel, messages: [], intentLevel: "unknown", status: "waiting_user", needsHandoff: false, startedAt: c.at, updatedAt: c.at };
+        c.s = { ...c.s, conversations: [{ ...v, messages: [msg(v)] }, ...c.s.conversations] };
+      }
+      c.log = { result: "success", customerId: u.id, taskId, after: "delivered", detail: `${agent} · ${a.channel}` };
+      return;
+    }
 
     // ---------- agents & tasks ----------
     case "setAgentStatus": {
@@ -258,10 +385,16 @@ function step(c: Ctx, a: Ev) {
         ...(consentOk ? {} : { failReason: "consent_revoked" as const, result: "blocked" as const }),
         title: `${a.agent}:${u.blocker ?? "none"}`,
       };
-      c.s = { ...c.s, tasks: [t, ...c.s.tasks], customers: c.s.customers.map((x) => (x.id === u.id ? { ...x, agentFollowUp: "following", timeline: [...x.timeline, ev(x, c.at, "agent_touch", a.channel)] } : x)) };
+      const ruleId = a.channel === "email" ? "R-CONSENT-EMAIL" : "R-CONSENT-IM";
+      c.s = { ...c.s, tasks: [t, ...c.s.tasks], customers: c.s.customers.map((x) => {
+        if (x.id !== u.id) return x;
+        const touch = { ...ev(x, c.at, "agent_touch", a.channel), taskId: id };
+        const tl = consentOk ? [touch] : [touch, { ...ev(x, c.at, "compliance_block", ruleId), id: `${touch.id}-b`, taskId: id }];
+        return { ...x, agentFollowUp: x.ops.status === "taken" ? x.agentFollowUp : "following", timeline: [...x.timeline, ...tl] };
+      }) };
       if (!consentOk) {
-        c.s = { ...c.s, rules: c.s.rules.map((r) => (r.id === "R-CONSENT-IM" ? { ...r, hits: r.hits + 1 } : r)),
-          blocks: [{ id: nextId(c, "B", 4), ruleId: "R-CONSENT-IM", taskId: id, customerId: u.id, excerpt: t.content, at: c.at, review: "none" }, ...c.s.blocks] };
+        c.s = { ...c.s, rules: c.s.rules.map((r) => (r.id === ruleId ? { ...r, hits: r.hits + 1 } : r)),
+          blocks: [{ id: nextId(c, "B", 4), ruleId, taskId: id, customerId: u.id, excerpt: `[${a.channel}] ${t.content}`, at: c.at, review: "none" }, ...c.s.blocks] };
       }
       c.log = { result: consentOk ? "success" : "blocked", customerId: u.id, taskId: id, after: t.status, detail: `${a.agent} · ${a.channel}` };
       return;
@@ -531,6 +664,20 @@ function step(c: Ctx, a: Ev) {
       c.log = { result: "success", before: "open", after: "resolved", detail: a.id };
       return;
   }
+}
+
+const GUIDE: Record<string, string> = {
+  blurry_document: "您的证件照片不够清晰，请在光线充足处重新拍摄并确保四角完整（Demo）",
+  name_mismatch: "证件姓名与填写信息不一致，请核对后重新提交（Demo）",
+  expired_document: "证件已过期，请使用有效期内的证件补交（Demo）",
+  selfie_failed: "人脸核验未通过，请摘下眼镜、正对镜头重新验证（Demo）",
+  kyc: "完成身份认证只需 3 分钟，准备好有效证件即可开始（Demo）",
+  deposit: "完成首次入金后即可开始交易，这里是入金步骤说明（Demo）",
+  reactivation: "好久不见，您的账户一切安全，欢迎回来看看最新功能（Demo）",
+};
+
+function ops(uid: string, at: string, kind: OpsRecord["kind"], owner: string, text: string): OpsRecord {
+  return { id: `${uid}-ops-${kind}-${at}`, at, kind, owner, text };
 }
 
 function bumpVersion(v: string) {

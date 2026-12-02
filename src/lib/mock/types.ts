@@ -19,8 +19,32 @@ export interface LifecycleEvent {
   at: string; // ISO date
   type:
     | "register" | "kyc_submit" | "kyc_reject" | "kyc_pass" | "kyc_resubmit" | "deposit" | "trade"
-    | "agent_touch" | "reply" | "dormant" | "reactivate" | "handoff" | "profile_edit";
+    | "agent_touch" | "reply" | "dormant" | "reactivate" | "handoff" | "profile_edit"
+    | "login" | "kyc_enter" | "compliance_block" | "consent_change" | "ops_note";
   note: string;
+  /** Related agent task, when the event came from one. */
+  taskId?: string;
+}
+
+export type ConsentChannel = "in_app" | "email" | "im";
+export interface ConsentRecord { channel: ConsentChannel; granted: boolean; at: string }
+
+export interface OpsRecord {
+  id: string;
+  at: string;
+  kind: "assign" | "note" | "take_over" | "handled" | "pending";
+  owner: string;
+  text: string;
+}
+
+/** Tag definition. `auto` tags are computed from user data and cannot be attached by hand. */
+export interface TagDef {
+  id: string;
+  zh: string;
+  en: string;
+  color: "blue" | "green" | "amber" | "red" | "slate" | "violet";
+  auto: boolean;
+  preset: boolean;
 }
 
 export interface Customer {
@@ -46,7 +70,12 @@ export interface Customer {
   experimentGroup: GroupKind;
   imAuthorized: boolean;
   consent: { in_app: boolean; email: boolean; im: boolean };
+  /** Grant / revoke history per channel (latest last). */
+  consentLog: ConsentRecord[];
+  /** Manually attached tag ids; auto tags are derived (src/lib/customers.ts). */
   tags: string[];
+  /** Human operations follow-up. */
+  ops: { status: "none" | "pending" | "taken" | "done"; history: OpsRecord[] };
   agentFollowUp: "none" | "following" | "handoff" | "done";
   owner: string; // human operator
   /** Member of the KYC conversion experiment population (EXP-001). */

@@ -1,6 +1,6 @@
 import type {
   Agent, AgentDecision, AgentKind, AgentTask, AuditLog, Bill, BillingParams, BlockRecord, Channel, ChannelConfig,
-  ComplianceRule, Conversation, Customer, Experiment, Integration, LifecycleEvent, LifecycleStage, PendingIssue, Strategy,
+  ComplianceRule, Conversation, Customer, Experiment, Integration, LifecycleEvent, LifecycleStage, PendingIssue, Strategy, TagDef,
 } from "./types";
 
 // Deterministic PRNG so SSR and client render identical Demo data.
@@ -12,7 +12,7 @@ export function rng(seed: number) {
   };
 }
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 const STAGES: { stage: LifecycleStage; weight: number }[] = [
   { stage: "registered_no_kyc", weight: 0.26 },
@@ -22,7 +22,7 @@ const STAGES: { stage: LifecycleStage; weight: number }[] = [
   { stage: "active", weight: 0.25 },
   { stage: "dormant", weight: 0.15 },
 ];
-const REGIONS = ["SG", "HK", "AE", "TR", "BR", "VN", "PH", "NG"];
+export const REGIONS = ["SG", "HK", "AE", "TR", "BR", "VN", "PH", "NG"];
 const BLOCKERS = ["documents", "operation", "channel", "trust", "complex"] as const;
 const CHANNELS: Channel[] = ["in_app", "email", "im"];
 const REJECT = ["blurry_document", "name_mismatch", "expired_document", "selfie_failed"] as const;
@@ -49,6 +49,23 @@ export function stageFields(stage: LifecycleStage) {
   };
 }
 
+/** Preset tags. Auto tags are computed from each user's data in src/lib/customers.ts. */
+export const PRESET_TAGS: TagDef[] = [
+  { id: "new", zh: "新注册用户", en: "Newly registered", color: "blue", auto: true, preset: true },
+  { id: "kyc_incomplete", zh: "KYC 未完成", en: "KYC incomplete", color: "amber", auto: true, preset: true },
+  { id: "kyc_rejected_resubmit", zh: "KYC 驳回待补交", en: "KYC rejected, resubmit", color: "red", auto: true, preset: true },
+  { id: "kyc_high_intent", zh: "KYC 高意向用户", en: "KYC high intent", color: "violet", auto: false, preset: true },
+  { id: "kyc_passed", zh: "KYC 已通过", en: "KYC passed", color: "green", auto: true, preset: true },
+  { id: "no_deposit", zh: "未首充", en: "No first deposit", color: "amber", auto: true, preset: true },
+  { id: "deposited_no_trade", zh: "已首充未首交", en: "Deposited, no trade", color: "amber", auto: true, preset: true },
+  { id: "active_trader", zh: "活跃交易用户", en: "Active trader", color: "green", auto: true, preset: true },
+  { id: "dormant_3m", zh: "3个月休眠", en: "Dormant 3 months", color: "slate", auto: true, preset: true },
+  { id: "dormant_6m", zh: "6个月休眠", en: "Dormant 6 months", color: "slate", auto: true, preset: true },
+  { id: "dormant_12m", zh: "12个月休眠", en: "Dormant 12 months", color: "slate", auto: true, preset: true },
+  { id: "high_value", zh: "高价值用户", en: "High value", color: "violet", auto: false, preset: true },
+  { id: "needs_review", zh: "需要人工接管", en: "Needs human takeover", color: "red", auto: false, preset: true },
+];
+
 export const DEFAULT_BILLING: BillingParams = { baseFee: 3000, kycFeePerIncremental: 12, monthlyCap: 1500 };
 
 const CONTENT: Record<string, string> = {
@@ -62,6 +79,7 @@ const CONTENT: Record<string, string> = {
 export function seedData() {
   const r = rng(20261202);
   const r2 = rng(777);
+  const r3 = rng(4242);
   const customers: Customer[] = [];
   const tasks: AgentTask[] = [];
   const decisions: AgentDecision[] = [];
@@ -79,9 +97,17 @@ export function seedData() {
     const timeline: LifecycleEvent[] = [
       { id: `${id}-e0`, at: iso(regDays), type: "register", note: "register" },
     ];
-    if (stage !== "registered_no_kyc") timeline.push({ id: `${id}-e1`, at: iso(regDays - 1), type: "kyc_submit", note: "kyc_submit" });
-    if (stage === "kyc_passed_no_deposit") timeline.push({ id: `${id}-e2`, at: iso(Math.max(0, regDays - 2)), type: "kyc_pass", note: "kyc_pass" });
-    if (stage === "kyc_rejected") timeline.push({ id: `${id}-e2`, at: iso(Math.max(0, regDays - 2)), type: "kyc_reject", note: "kyc_reject" });
+    const at = (d: number) => iso(Math.max(0, regDays - d));
+    const push = (k: string, d: number, type: LifecycleEvent["type"], note: string = type) => timeline.push({ id: `${id}-${k}`, at: at(d), type, note });
+    push("lg", 0, "login");
+    const enteredKyc = stage !== "registered_no_kyc" || r3() < 0.55;
+    if (enteredKyc) push("ke", 0, "kyc_enter");
+    if (stage !== "registered_no_kyc") push("e1", 1, "kyc_submit");
+    if (stage === "kyc_rejected") push("e2", 2, "kyc_reject");
+    if (stage === "kyc_passed_no_deposit" || stage === "deposited_no_trade" || stage === "active" || stage === "dormant") push("e2", 2, "kyc_pass");
+    if (stage === "deposited_no_trade" || stage === "active" || stage === "dormant") push("e3", 3, "deposit");
+    if (stage === "active" || stage === "dormant") { push("e4", 4, "trade", "first"); push("e5", 6, "trade", "follow"); }
+    if (stage === "dormant") push("e6", Math.max(7, regDays - 95), "dormant");
     const needsAgent = stage === "registered_no_kyc" || stage === "kyc_rejected" || stage === "kyc_passed_no_deposit" || stage === "dormant";
     const blocker = needsAgent ? BLOCKERS[Math.floor(r() * BLOCKERS.length)] : undefined;
     const group = r() < (stage === "kyc_passed_no_deposit" ? 0.87 : 0.78) ? "treatment" : "control";
@@ -92,13 +118,22 @@ export function seedData() {
     const tradeCount = traded ? 1 + Math.floor(r2() * (stage === "dormant" ? 40 : 120)) : 0;
     const sym = traded ? SYMBOLS.filter((_, k) => k === 0 || r2() < 0.4) : [];
     const btc = 30 + Math.floor(r2() * 50);
+    const level = traded ? (["VIP0", "VIP1", "VIP2", "VIP3"] as const)[Math.floor(r2() * 4)] ?? "VIP0" : "VIP0";
+    const emailOk = r2() < 0.9;
+    const consentLog: Customer["consentLog"] = [
+      { channel: "in_app", granted: true, at: iso(regDays) },
+      { channel: "email", granted: true, at: iso(regDays) },
+      ...(imAuthorized ? [{ channel: "im" as const, granted: true, at: at(1) }] : []),
+      ...(emailOk ? [] : [{ channel: "email" as const, granted: false, at: at(5) }]),
+    ];
+    const highValue = (level === "VIP2" || level === "VIP3") && tradeCount > 30;
     const c: Customer = {
       id,
       maskedName: `${String.fromCharCode(65 + (i % 26))}***${String.fromCharCode(97 + ((i * 7) % 26))}`,
       maskedEmail: `${String.fromCharCode(97 + (i % 26))}***@${["gmail.com", "outlook.com", "proton.me"][i % 3]}`,
       region: REGIONS[i % REGIONS.length] ?? "SG",
       registeredAt: iso(regDays),
-      level: traded ? (["VIP0", "VIP1", "VIP2", "VIP3"] as const)[Math.floor(r2() * 4)] ?? "VIP0" : "VIP0",
+      level,
       stage,
       kycStatus: f.kycStatus,
       ...(stage === "kyc_rejected" ? { kycRejectReason: REJECT[Math.floor(r2() * REJECT.length)] ?? "blurry_document" } : {}),
@@ -113,12 +148,19 @@ export function seedData() {
       experimentGroup: group,
       kycCohort,
       imAuthorized,
-      consent: { in_app: true, email: r2() < 0.9, im: imAuthorized },
+      consent: { in_app: true, email: emailOk, im: imAuthorized },
+      consentLog,
       tags: [
-        ...(r2() < 0.2 ? ["high_potential"] : []),
-        ...(stage === "dormant" ? ["dormant"] : []),
+        ...(r2() < 0.2 && !f.kycDone ? ["kyc_high_intent"] : []),
+        ...(highValue ? ["high_value"] : []),
         ...(blocker === "complex" ? ["needs_review"] : []),
       ],
+      ops: highValue && r3() < 0.35
+        ? { status: r3() < 0.5 ? "taken" : "done", history: [
+            { id: `${id}-o1`, at: iso(6), kind: "assign", owner: OWNERS[i % OWNERS.length] ?? "Ops-Amy", text: "high_value" },
+            { id: `${id}-o2`, at: iso(5), kind: "take_over", owner: OWNERS[i % OWNERS.length] ?? "Ops-Amy", text: "VIP 专属跟进（模拟）" },
+          ] }
+        : { status: r3() < 0.08 ? "pending" : "none", history: [] },
       agentFollowUp: "none",
       owner: OWNERS[i % OWNERS.length] ?? "Ops-Amy",
       timeline,
@@ -154,7 +196,9 @@ export function seedData() {
         strategy: `${agent}_${blocker}`, reason: `blocker_${blocker}`, approved: status !== "queued",
         ...(channel === "im" && !c.imAuthorized ? { blockedByRule: "R-CONSENT-IM" } : {}),
       });
-      c.timeline.push({ id: `${id}-t`, at: iso(createdOffset), type: "agent_touch", note: channel });
+      c.timeline.push({ id: `${id}-t`, at: iso(createdOffset), type: "agent_touch", note: channel, taskId: tid });
+      if (status === "handoff") c.timeline.push({ id: `${id}-h`, at: iso(Math.max(0, createdOffset - 1)), type: "handoff", note: "handoff", taskId: tid });
+      if (blocked) c.timeline.push({ id: `${id}-b`, at: iso(createdOffset), type: "compliance_block", note: "R-CONSENT-IM", taskId: tid });
 
       if (conversations.length < 60 && status !== "queued") {
         const replied = r2() < 0.6;
@@ -172,6 +216,7 @@ export function seedData() {
           needsHandoff: status === "handoff",
           startedAt: started, updatedAt: started,
         });
+        if (replied) c.timeline.push({ id: `${id}-r`, at: started, type: "reply", note: channel, taskId: tid });
       }
     }
   }
@@ -219,6 +264,7 @@ export function seedData() {
 
   const rules: ComplianceRule[] = [
     { id: "R-CONSENT-IM", name: "IM 渠道授权检查", kind: "consent", enabled: true, hits: 0 },
+    { id: "R-CONSENT-EMAIL", name: "邮件渠道授权检查", kind: "consent", enabled: true, hits: 0 },
     { id: "R-FREQ-72H", name: "72 小时内最多 2 次触达", kind: "frequency", enabled: true, hits: 41, pattern: "2/72h" },
     { id: "R-QUIET", name: "当地 22:00—08:00 静默期", kind: "quiet_period", enabled: true, hits: 27, pattern: "22-08" },
     { id: "R-NO-ADVICE", name: "禁止投资建议与收益承诺", kind: "content", enabled: true, hits: 9, pattern: "稳赚,保本,翻倍" },
@@ -228,7 +274,7 @@ export function seedData() {
     { id: "R-MASK", name: "个人信息脱敏展示", kind: "masking", enabled: true, hits: 0 },
   ];
   rules[0]!.hits = decisions.filter((d) => d.blockedByRule === "R-CONSENT-IM").length;
-  rules[6]!.hits = tasks.filter((t) => t.status === "handoff").length;
+  rules[7]!.hits = tasks.filter((t) => t.status === "handoff").length;
 
   const blocks: BlockRecord[] = [
     { id: "B0001", ruleId: "R-RETURN", excerpt: "完成 KYC 后首充即享 20% 收益", at: iso(1), review: "pending" },
@@ -281,7 +327,7 @@ export function seedData() {
   return {
     version: SCHEMA_VERSION, seq: 1000,
     customers, agents, tasks, decisions, conversations, strategies, channels, experiments,
-    rules, blocks, billingParams, bills, audit, integrations, issues,
+    rules, blocks, billingParams, tagDefs: PRESET_TAGS.map((x) => ({ ...x })), bills, audit, integrations, issues,
   };
 }
 

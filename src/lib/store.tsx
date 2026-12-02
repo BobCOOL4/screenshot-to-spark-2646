@@ -7,7 +7,7 @@ import { reducer, type Action } from "./engine";
 type State = DemoState;
 export type { Action };
 
-const KEY = "lifecycle-agent-demo-v3";
+const KEY = "lifecycle-agent-demo-v4";
 
 const KYC_DONE: LifecycleStage[] = ["kyc_passed_no_deposit", "deposited_no_trade", "active"];
 
