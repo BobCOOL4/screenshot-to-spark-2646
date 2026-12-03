@@ -1,6 +1,4 @@
 Screenshot To Spark: CEX 智能生命周期 Agent 决策引擎
-"Implement exactly the screenshot and nothing else."
-从微小的交互卡点（Screenshot），激发高价值的转化火花（Spark）。
 
 🌟 项目概述 (Executive Summary)
 Screenshot To Spark 是一款专为中心化交易所（CEX）打造的、部署在用户增长漏斗中后段的 Agent 决策系统。本项目由 Lovable (AI 全栈开发工具) 驱动设计，但它的核心壁垒并非代码本身，而是背后一套经过深度打磨的 “结果导向 Agent 闭环理论”。
@@ -36,6 +34,7 @@ P1：休眠用户智能召回（解决注意力流失，制造精准回归理由
 只要系统不产生真实增量，客户就无需支付大额效果费，这倒逼了产品必须对真实业务结果负责。
 
 🚀 两大切入点与业务场景
+
 场景一：KYC 与首充转化引导 (Phase 1)
 痛点：大量用户卡在 KYC 材料准备或首充心理门槛。
 
