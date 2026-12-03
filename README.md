@@ -1,4 +1,5 @@
 Screenshot To Spark: CEX 智能生命周期 Agent 决策引擎
+https://screenshot-to-spark-2646.lovable.app
 
 🌟 项目概述 (Executive Summary)
 Screenshot To Spark 是一款专为中心化交易所（CEX）打造的、部署在用户增长漏斗中后段的 Agent 决策系统。本项目由 Lovable (AI 全栈开发工具) 驱动设计，但它的核心壁垒并非代码本身，而是背后一套经过深度打磨的 “结果导向 Agent 闭环理论”。
